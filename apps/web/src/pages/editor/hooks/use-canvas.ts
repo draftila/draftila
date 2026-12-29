@@ -552,6 +552,7 @@ export function useCanvas({ ydoc, sceneRef }: { ydoc: Y.Doc; sceneRef: RefObject
     const guideState = useEditorStore.getState();
     renderGuides(renderer, camera, guideState);
 
+    const selectionPassStart = performance.now();
     const selectedSet = new Set(selectedIds);
 
     renderHover(renderer, hoveredId, selectedSet, shapeMap, isShapeVisible, camera.zoom);
@@ -563,6 +564,7 @@ export function useCanvas({ ydoc, sceneRef }: { ydoc: Y.Doc; sceneRef: RefObject
       tc,
       isShapeVisible,
       camera.zoom,
+      visibleIds,
     );
 
     renderFrameLabels(
@@ -577,6 +579,7 @@ export function useCanvas({ ydoc, sceneRef }: { ydoc: Y.Doc; sceneRef: RefObject
     );
 
     renderHandlesAndSizeLabel(renderer, selectedShapes, activeTool, editingTextId, camera.zoom);
+    record('canvas.selectionPass', performance.now() - selectionPassStart);
 
     if (activeTool === 'node') {
       renderNodeEditing(renderer, camera, nodeTool, shapeMap);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import type * as Y from 'yjs';
 import { Copy, Check, Download, ChevronDown, ExternalLink } from 'lucide-react';
 import type { Shape } from '@draftila/shared';
@@ -131,7 +131,8 @@ interface InspectCodeProps {
 export function InspectCode({ ydoc, shapes }: InspectCodeProps) {
   const [language, setLanguage] = useState<CodeLanguage>('css');
   const [copied, setCopied] = useState(false);
-  const expandedShapes = useExpandedShapes(ydoc, shapes);
+  const deferredShapes = useDeferredValue(shapes);
+  const expandedShapes = useExpandedShapes(ydoc, deferredShapes);
   const tailwindScript = useTailwindScript();
   const activePageId = useEditorStore((state) => state.activePageId);
   const { table, resolve } = useVariables();

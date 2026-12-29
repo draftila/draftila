@@ -6,6 +6,8 @@ const REFRESH_MS = 500;
 const TRACKED_SERIES = [
   'canvas.frame',
   'canvas.shapePass',
+  'canvas.selectionPass',
+  'tool.pointerMove',
   'yjs.getResolvedShapes',
   'yjs.getLayerTree',
   'yjs.rebuildSpatialCache',
@@ -60,7 +62,7 @@ export function PerfOverlay() {
             if (!entry) return null;
             return (
               <tr key={name}>
-                <td className="truncate pr-2">{name.replace(/^(canvas|yjs|layers)\./, '')}</td>
+                <td className="truncate pr-2">{name.replace(/^(canvas|yjs|layers|tool)\./, '')}</td>
                 <td className="text-right tabular-nums">{entry.p50Ms.toFixed(2)}</td>
                 <td className={`text-right tabular-nums ${frameBudgetColor(entry.p95Ms)}`}>
                   {entry.p95Ms.toFixed(2)}

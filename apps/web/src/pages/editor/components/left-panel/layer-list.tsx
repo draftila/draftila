@@ -152,8 +152,8 @@ export function LayerList({
   });
 
   const canBoolean = useMemo(
-    () => canApplyBooleanOperation(ydoc, activeSelectionIds),
-    [ydoc, activeSelectionIds],
+    () => contextMenu !== null && canApplyBooleanOperation(ydoc, activeSelectionIds),
+    [ydoc, contextMenu, activeSelectionIds],
   );
 
   const handleGroup = useCallback(() => {

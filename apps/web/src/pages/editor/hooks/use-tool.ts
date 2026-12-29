@@ -151,7 +151,7 @@ export function useTool({ ydoc, canvasRef, sceneRef, onActiveInteraction }: UseT
 
       const activeTool = useEditorStore.getState().activeTool;
       const tool = getTool(activeTool);
-      tool.onPointerMove(ctx);
+      measure('tool.pointerMove', () => tool.onPointerMove(ctx));
     },
     [ydoc, canvasRef],
   );

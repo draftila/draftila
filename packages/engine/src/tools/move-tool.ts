@@ -1,10 +1,8 @@
-import type * as Y from 'yjs';
 import type { Shape } from '@draftila/shared';
 import { BaseTool, getToolStore, type ToolContext, type ToolResult } from './base-tool';
 import { hitTestPoint } from '../hit-test';
 import { hitTestGuide } from '../guides';
 import { getExpandedShapeIds, resolveGroupTarget } from '../scene-graph';
-import { SpatialIndex } from '../spatial-index';
 import { getSelectionBounds, hitTestHandle, getResizeCursor } from '../selection';
 import { type SnapLine, type DistanceIndicator, type ParentFrameRect } from '../snap';
 import { duplicateShapesInPlace } from '../clipboard';
@@ -25,6 +23,10 @@ import {
 
 export type { ResizePreviewEntry } from './move-tool-utils';
 export type { ResizeMoveResult } from './move-tool-handlers';
+
+function hasSameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
 
 export class MoveTool extends BaseTool {
   readonly name = 'move';
@@ -65,7 +67,7 @@ export class MoveTool extends BaseTool {
 
     if (store.selectedIds.length > 0) {
       const selectedShapes = store.selectedIds
-        .map((id) => shapes.find((s) => s.id === id))
+        .map((id) => ctx.shapeMap.get(id))
         .filter(Boolean) as Shape[];
 
       if (selectedShapes.length > 0) {
@@ -187,7 +189,7 @@ export class MoveTool extends BaseTool {
     const selectedFrameHit = this.hitSelectedFrame(
       ctx.canvasPoint.x,
       ctx.canvasPoint.y,
-      shapes,
+      ctx.shapeMap,
       store.selectedIds,
     );
 
@@ -196,7 +198,7 @@ export class MoveTool extends BaseTool {
       const movableIds = getExpandedShapeIds(ctx.ydoc, selectedIds);
       const initialData = new Map<string, InitialShapeData>();
       for (const id of movableIds) {
-        const shape = shapes.find((s) => s.id === id);
+        const shape = ctx.shapeMap.get(id);
         if (shape) initialData.set(id, captureShapeData(shape));
       }
       this.dragInitialData = initialData;
@@ -307,11 +309,12 @@ export class MoveTool extends BaseTool {
       const result = handleMarqueeMove(this.state, ctx);
       this.marqueeRect = result.marqueeRect;
 
-      const shapes = ctx.shapes;
-      const marqueeIds = this.getMarqueeHitIds(shapes, ctx.ydoc, ctx.spatialIndex);
+      const marqueeIds = this.getMarqueeHitIds(ctx);
       const store = getToolStore();
-      const combined = new Set([...this.state.preMarqueeIds, ...marqueeIds]);
-      store.setSelectedIds(Array.from(combined));
+      const combinedIds = Array.from(new Set([...this.state.preMarqueeIds, ...marqueeIds]));
+      if (!hasSameIds(combinedIds, store.selectedIds)) {
+        store.setSelectedIds(combinedIds);
+      }
       return;
     }
 
@@ -422,11 +425,11 @@ export class MoveTool extends BaseTool {
   private hitSelectedFrame(
     px: number,
     py: number,
-    shapes: Shape[],
+    shapeMap: ReadonlyMap<string, Shape>,
     selectedIds: string[],
   ): Shape | null {
     for (const id of selectedIds) {
-      const shape = shapes.find((s) => s.id === id);
+      const shape = shapeMap.get(id);
       if (!shape || shape.type !== 'frame') continue;
       if (
         px >= shape.x &&
@@ -440,16 +443,16 @@ export class MoveTool extends BaseTool {
     return null;
   }
 
-  private getMarqueeHitIds(shapes: Shape[], ydoc: Y.Doc, spatialIndex: SpatialIndex): string[] {
+  private getMarqueeHitIds(ctx: ToolContext): string[] {
     if (!this.marqueeRect) return [];
     const { x, y, width, height } = this.marqueeRect;
     const mx = x + width;
     const my = y + height;
-    const hits = spatialIndex.queryRect(x, y, mx, my);
+    const hits = ctx.spatialIndex.queryRect(x, y, mx, my);
     const hitIds = new Set(hits.map((h) => h.id));
     const store = getToolStore();
 
-    const rawIds = shapes
+    const rawIds = ctx.shapes
       .filter((s) => hitIds.has(s.id) && !s.locked && s.visible)
       .filter((s) => s.x < mx && s.x + s.width > x && s.y < my && s.y + s.height > y)
       .filter((s) => {
@@ -460,7 +463,7 @@ export class MoveTool extends BaseTool {
 
     const resolved = new Set<string>();
     for (const id of rawIds) {
-      resolved.add(resolveGroupTarget(ydoc, id, store.enteredGroupId));
+      resolved.add(resolveGroupTarget(ctx.ydoc, id, store.enteredGroupId, ctx.shapeMap));
     }
     return Array.from(resolved);
   }
