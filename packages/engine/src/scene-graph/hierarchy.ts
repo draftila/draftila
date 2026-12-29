@@ -1,18 +1,24 @@
 import * as Y from 'yjs';
 import type { Shape } from '@draftila/shared';
-import { getActivePageShapesMap, getActivePageZOrder } from '../pages';
+import {
+  getActivePageShapesMap,
+  getActivePageZOrder,
+  getPageShapesMap,
+  getPageZOrder,
+  type SceneTarget,
+} from '../pages';
 import { ymapToObject } from './yjs-utils';
 
-export function getShapesMap(ydoc: Y.Doc): Y.Map<Y.Map<unknown>> {
-  return getActivePageShapesMap(ydoc);
+export function getShapesMap(scene: SceneTarget): Y.Map<Y.Map<unknown>> {
+  return 'pageId' in scene ? getPageShapesMap(scene) : getActivePageShapesMap(scene);
 }
 
-export function getZOrder(ydoc: Y.Doc): Y.Array<string> {
-  return getActivePageZOrder(ydoc);
+export function getZOrder(scene: SceneTarget): Y.Array<string> {
+  return 'pageId' in scene ? getPageZOrder(scene) : getActivePageZOrder(scene);
 }
 
-export function getShapeSnapshotMap(ydoc: Y.Doc): Map<string, Shape> {
-  const shapes = getShapesMap(ydoc);
+export function getShapeSnapshotMap(scene: SceneTarget): Map<string, Shape> {
+  const shapes = getShapesMap(scene);
   const result = new Map<string, Shape>();
   shapes.forEach((shapeData, id) => {
     result.set(id, ymapToObject(shapeData) as Shape);
@@ -20,8 +26,8 @@ export function getShapeSnapshotMap(ydoc: Y.Doc): Map<string, Shape> {
   return result;
 }
 
-export function getParentIdMap(ydoc: Y.Doc): Map<string, { parentId: string | null }> {
-  const shapes = getShapesMap(ydoc);
+export function getParentIdMap(scene: SceneTarget): Map<string, { parentId: string | null }> {
+  const shapes = getShapesMap(scene);
   const result = new Map<string, { parentId: string | null }>();
   shapes.forEach((shapeData, id) => {
     result.set(id, { parentId: (shapeData.get('parentId') as string | null) ?? null });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { sendToolRpc } from '../mcp.auth';
-import { draftId, defineTool } from './schemas';
+import { draftAndPage, draftId, defineTool } from './schemas';
 
 export function registerIconTools(server: McpServer, getUserId: () => string) {
   defineTool(
@@ -26,7 +26,7 @@ export function registerIconTools(server: McpServer, getUserId: () => string) {
     'insert_icon',
     'Insert a built-in icon (from the Lucide icon set) as an SVG shape. Use list_icons to discover available icon names. Icons are created as SVG shapes that can be positioned, colored, and nested inside frames like any other shape.',
     {
-      ...draftId,
+      ...draftAndPage,
       name: z
         .string()
         .describe('Icon name (e.g. "search", "settings", "user", "arrow-right", "check", "star")'),
@@ -43,8 +43,9 @@ export function registerIconTools(server: McpServer, getUserId: () => string) {
           'Insert position among siblings (0 = first child, 1 = second, etc.). Only applies when parentId is set. Omit to append as last child.',
         ),
     },
-    async ({ draftId, name, x, y, size, strokeWidth, color, parentId, childIndex }) => {
+    async ({ draftId, pageId, name, x, y, size, strokeWidth, color, parentId, childIndex }) => {
       const result = await sendToolRpc(draftId as string, getUserId(), 'insert_icon', {
+        pageId,
         name,
         x,
         y,

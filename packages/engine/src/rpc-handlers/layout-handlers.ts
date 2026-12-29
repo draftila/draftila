@@ -14,78 +14,90 @@ import {
   opBooleanOperation,
 } from '../operations';
 import type { RpcHandler } from './types';
+import { onPage, requireShapes } from './utils';
 
 export function layoutHandlers(): Record<string, RpcHandler> {
   return {
-    group_shapes(ydoc, args) {
-      return { groupId: opGroupShapes(ydoc, args['shapeIds'] as string[]) };
-    },
+    group_shapes: onPage((page, args) => {
+      requireShapes(page, args['shapeIds'] as string[]);
+      return { groupId: opGroupShapes(page, args['shapeIds'] as string[]) };
+    }),
 
-    ungroup_shapes(ydoc, args) {
-      return { childIds: opUngroupShapes(ydoc, args['shapeIds'] as string[]) };
-    },
+    ungroup_shapes: onPage((page, args) => {
+      requireShapes(page, args['shapeIds'] as string[]);
+      return { childIds: opUngroupShapes(page, args['shapeIds'] as string[]) };
+    }),
 
-    frame_selection(ydoc, args) {
-      return { frameId: opFrameSelection(ydoc, args['shapeIds'] as string[]) };
-    },
+    frame_selection: onPage((page, args) => {
+      requireShapes(page, args['shapeIds'] as string[]);
+      return { frameId: opFrameSelection(page, args['shapeIds'] as string[]) };
+    }),
 
-    align_shapes(ydoc, args) {
+    align_shapes: onPage((page, args) => {
+      requireShapes(page, args['shapeIds'] as string[]);
       type Alignment = 'left' | 'center-h' | 'right' | 'top' | 'center-v' | 'bottom';
-      opAlignShapes(ydoc, args['shapeIds'] as string[], args['alignment'] as Alignment);
+      opAlignShapes(page, args['shapeIds'] as string[], args['alignment'] as Alignment);
       return { ok: true };
-    },
+    }),
 
-    distribute_shapes(ydoc, args) {
+    distribute_shapes: onPage((page, args) => {
+      requireShapes(page, args['shapeIds'] as string[]);
       type Direction = 'horizontal' | 'vertical';
-      opDistributeShapes(ydoc, args['shapeIds'] as string[], args['direction'] as Direction);
+      opDistributeShapes(page, args['shapeIds'] as string[], args['direction'] as Direction);
       return { ok: true };
-    },
+    }),
 
-    apply_auto_layout(ydoc, args) {
-      applyAutoLayout(ydoc, args['frameId'] as string);
+    apply_auto_layout: onPage((page, args) => {
+      requireShapes(page, [args['frameId'] as string]);
+      applyAutoLayout(page, args['frameId'] as string);
       return { ok: true };
-    },
+    }),
 
-    nudge_shapes(ydoc, args) {
-      opNudgeShapes(ydoc, args['shapeIds'] as string[], args['dx'] as number, args['dy'] as number);
+    nudge_shapes: onPage((page, args) => {
+      requireShapes(page, args['shapeIds'] as string[]);
+      opNudgeShapes(page, args['shapeIds'] as string[], args['dx'] as number, args['dy'] as number);
       return { ok: true };
-    },
+    }),
 
-    flip_shapes(ydoc, args) {
-      opFlipShapes(ydoc, args['shapeIds'] as string[], args['axis'] as 'horizontal' | 'vertical');
+    flip_shapes: onPage((page, args) => {
+      requireShapes(page, args['shapeIds'] as string[]);
+      opFlipShapes(page, args['shapeIds'] as string[], args['axis'] as 'horizontal' | 'vertical');
       return { ok: true };
-    },
+    }),
 
-    move_in_stack(ydoc, args) {
+    move_in_stack: onPage((page, args) => {
+      requireShapes(page, args['shapeIds'] as string[]);
       const movedIds = opMoveInStack(
-        ydoc,
+        page,
         args['shapeIds'] as string[],
         args['direction'] as StackMoveDirection,
       );
       return { movedIds };
-    },
+    }),
 
-    move_by_drop(ydoc, args) {
+    move_by_drop: onPage((page, args) => {
+      requireShapes(page, [...(args['shapeIds'] as string[]), args['targetId'] as string]);
       const rawPlacement = args['placement'] as LayerDropPlacement;
       const enginePlacement: LayerDropPlacement =
         rawPlacement === 'before' ? 'after' : rawPlacement === 'after' ? 'before' : rawPlacement;
       const movedIds = opMoveByDrop(
-        ydoc,
+        page,
         args['shapeIds'] as string[],
         args['targetId'] as string,
         enginePlacement,
       );
       return { movedIds };
-    },
+    }),
 
-    boolean_operation(ydoc, args) {
+    boolean_operation: onPage((page, args) => {
+      requireShapes(page, args['shapeIds'] as string[]);
       return {
         resultId: opBooleanOperation(
-          ydoc,
+          page,
           args['shapeIds'] as string[],
           args['operation'] as BooleanOperation,
         ),
       };
-    },
+    }),
   };
 }

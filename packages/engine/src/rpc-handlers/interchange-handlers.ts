@@ -15,71 +15,79 @@ import {
 } from '../codegen';
 import { importSvgShapes, importHtmlShapes } from '../shape-import';
 import type { RpcHandler } from './types';
-import { collectShapesWithDescendants } from './utils';
+import { collectShapesWithDescendants, onPage, requireShapes, optionalShapeId } from './utils';
 
 export function interchangeHandlers(): Record<string, RpcHandler> {
   return {
-    export_svg(ydoc, args) {
-      const allShapes = getResolvedShapes(ydoc);
+    export_svg: onPage((page, args) => {
       const ids = args['shapeIds'] as string[] | undefined;
+      requireShapes(page, ids ?? []);
+      const allShapes = getResolvedShapes(page);
       const shapes =
         ids && ids.length > 0 ? collectShapesWithDescendants(allShapes, ids) : allShapes;
       // No `assetBaseUrl`: over budget this degrades to a comment rather than megabytes of
       // base64 in a JSON-RPC response.
       return exportToSvgAsync(shapes, { maxEmbedBytes: 3 * 1024 * 1024 });
-    },
+    }),
 
-    export_css(ydoc, args) {
-      const allShapes = getResolvedShapes(ydoc);
+    export_css: onPage((page, args) => {
       const ids = args['shapeIds'] as string[] | undefined;
+      requireShapes(page, ids ?? []);
+      const allShapes = getResolvedShapes(page);
       const shapes =
         ids && ids.length > 0 ? collectShapesWithDescendants(allShapes, ids) : allShapes;
       return generateCss(shapes);
-    },
+    }),
 
-    export_css_all_layers(ydoc, args) {
-      const allShapes = getResolvedShapes(ydoc);
+    export_css_all_layers: onPage((page, args) => {
       const ids = args['shapeIds'] as string[] | undefined;
+      requireShapes(page, ids ?? []);
+      const allShapes = getResolvedShapes(page);
       const shapes =
         ids && ids.length > 0 ? collectShapesWithDescendants(allShapes, ids) : allShapes;
       return generateCssAllLayers(shapes);
-    },
+    }),
 
-    export_tailwind(ydoc, args) {
-      const allShapes = getResolvedShapes(ydoc);
+    export_tailwind: onPage((page, args) => {
       const ids = args['shapeIds'] as string[] | undefined;
+      requireShapes(page, ids ?? []);
+      const allShapes = getResolvedShapes(page);
       const shapes =
         ids && ids.length > 0 ? collectShapesWithDescendants(allShapes, ids) : allShapes;
       return generateTailwind(shapes);
-    },
+    }),
 
-    export_tailwind_all_layers(ydoc, args) {
-      const allShapes = getResolvedShapes(ydoc);
+    export_tailwind_all_layers: onPage((page, args) => {
       const ids = args['shapeIds'] as string[] | undefined;
+      requireShapes(page, ids ?? []);
+      const allShapes = getResolvedShapes(page);
       const shapes =
         ids && ids.length > 0 ? collectShapesWithDescendants(allShapes, ids) : allShapes;
       return generateTailwindAllLayers(shapes);
-    },
+    }),
 
-    export_swiftui(ydoc, args) {
-      const allShapes = getResolvedShapes(ydoc);
+    export_swiftui: onPage((page, args) => {
       const ids = args['shapeIds'] as string[] | undefined;
+      requireShapes(page, ids ?? []);
+      const allShapes = getResolvedShapes(page);
       const shapes =
         ids && ids.length > 0 ? collectShapesWithDescendants(allShapes, ids) : allShapes;
       return generateSwiftUI(shapes);
-    },
+    }),
 
-    export_compose(ydoc, args) {
-      const allShapes = getResolvedShapes(ydoc);
+    export_compose: onPage((page, args) => {
       const ids = args['shapeIds'] as string[] | undefined;
+      requireShapes(page, ids ?? []);
+      const allShapes = getResolvedShapes(page);
       const shapes =
         ids && ids.length > 0 ? collectShapesWithDescendants(allShapes, ids) : allShapes;
       return generateCompose(shapes);
-    },
+    }),
 
-    import_svg(ydoc, args) {
+    import_svg: onPage((page, args) => {
+      requireShapes(page, optionalShapeId(args['targetParentId']));
       const targetParentId = (args['targetParentId'] as string | undefined) ?? undefined;
-      const shapeIds = importSvgShapes(ydoc, args['svg'] as string, {
+      const shapeIds = importSvgShapes(page, args['svg'] as string, {
         targetParentId,
         cursorPosition:
           args['x'] !== undefined && args['y'] !== undefined
@@ -87,21 +95,22 @@ export function interchangeHandlers(): Record<string, RpcHandler> {
             : undefined,
       });
       if (targetParentId) {
-        const parent = getShape(ydoc, targetParentId);
+        const parent = getShape(page, targetParentId);
         if (parent && isAutoLayoutFrame(parent)) {
-          applyAutoLayout(ydoc, targetParentId);
+          applyAutoLayout(page, targetParentId);
         }
       }
       const firstShapeId = shapeIds[0];
       if (firstShapeId) {
-        applyAutoLayoutForAncestors(ydoc, firstShapeId);
+        applyAutoLayoutForAncestors(page, firstShapeId);
       }
       return { shapeIds };
-    },
+    }),
 
-    import_html(ydoc, args) {
+    import_html: onPage((page, args) => {
+      requireShapes(page, optionalShapeId(args['targetParentId']));
       const targetParentId = (args['targetParentId'] as string | undefined) ?? undefined;
-      const result = importHtmlShapes(ydoc, args['html'] as string, {
+      const result = importHtmlShapes(page, args['html'] as string, {
         targetParentId,
         cursorPosition:
           args['x'] !== undefined && args['y'] !== undefined
@@ -110,26 +119,27 @@ export function interchangeHandlers(): Record<string, RpcHandler> {
       });
 
       if (targetParentId) {
-        const parent = getShape(ydoc, targetParentId);
+        const parent = getShape(page, targetParentId);
         if (parent && isAutoLayoutFrame(parent)) {
-          applyAutoLayout(ydoc, targetParentId);
+          applyAutoLayout(page, targetParentId);
         }
       }
       const firstShapeId = result.rootIds[0];
       if (firstShapeId) {
-        applyAutoLayoutForAncestors(ydoc, firstShapeId);
+        applyAutoLayoutForAncestors(page, firstShapeId);
       }
 
       return { shapeIds: result.rootIds, count: result.allIds.length, warnings: result.warnings };
-    },
+    }),
 
-    export_html(ydoc, args) {
-      const allShapes = getResolvedShapes(ydoc);
+    export_html: onPage((page, args) => {
       const ids = args['shapeIds'] as string[] | undefined;
+      requireShapes(page, ids ?? []);
+      const allShapes = getResolvedShapes(page);
       const shapes =
         ids && ids.length > 0 ? collectShapesWithDescendants(allShapes, ids) : allShapes;
       const format = (args['format'] as string | undefined) ?? 'tailwind';
       return format === 'css' ? generateHtmlCss(shapes) : generateHtmlTailwind(shapes);
-    },
+    }),
   };
 }

@@ -5,41 +5,44 @@ import { getShape, initDocument } from '../src/scene-graph';
 import { ensureDefaultPage } from '../src/pages';
 import { createRpcHandlers } from '../src/rpc-handlers';
 
-function newDoc(): Y.Doc {
+function newDoc(): { ydoc: Y.Doc; pageId: string } {
   const ydoc = new Y.Doc();
   initDocument(ydoc);
-  ensureDefaultPage(ydoc);
-  return ydoc;
+  return { ydoc, pageId: ensureDefaultPage(ydoc) };
 }
 
 const handlers = createRpcHandlers();
 
 async function createShape(
   ydoc: Y.Doc,
+  pageId: string,
   type: string,
   props: Record<string, unknown>,
 ): Promise<string> {
-  const result = (await handlers['create_shape']!(ydoc, { type, props })) as { shapeId: string };
+  const result = (await handlers['create_shape']!(ydoc, { pageId, type, props })) as {
+    shapeId: string;
+  };
   return result.shapeId;
 }
 
 async function buildCard(
   ydoc: Y.Doc,
+  pageId: string,
 ): Promise<{ frameId: string; titleId: string; bodyId: string }> {
-  const frameId = await createShape(ydoc, 'frame', {
+  const frameId = await createShape(ydoc, pageId, 'frame', {
     x: 10,
     y: 20,
     width: 200,
     height: 120,
     name: 'Card',
   });
-  const titleId = await createShape(ydoc, 'text', {
+  const titleId = await createShape(ydoc, pageId, 'text', {
     x: 10,
     y: 10,
     parentId: frameId,
     content: 'Title',
   });
-  const bodyId = await createShape(ydoc, 'text', {
+  const bodyId = await createShape(ydoc, pageId, 'text', {
     x: 10,
     y: 40,
     parentId: frameId,
@@ -50,10 +53,11 @@ async function buildCard(
 
 describe('create_component over RPC', () => {
   test('captures descendants when only the frame ID is passed', async () => {
-    const ydoc = newDoc();
-    const { frameId } = await buildCard(ydoc);
+    const { ydoc, pageId } = newDoc();
+    const { frameId } = await buildCard(ydoc, pageId);
 
     const created = (await handlers['create_component']!(ydoc, {
+      pageId,
       shapeIds: [frameId],
       name: 'Card',
     })) as { componentId: string };
@@ -68,14 +72,16 @@ describe('create_component over RPC', () => {
   });
 
   test('an instance lands where it was asked to, with its nesting intact', async () => {
-    const ydoc = newDoc();
-    const { frameId } = await buildCard(ydoc);
+    const { ydoc, pageId } = newDoc();
+    const { frameId } = await buildCard(ydoc, pageId);
 
     const created = (await handlers['create_component']!(ydoc, {
+      pageId,
       shapeIds: [frameId],
       name: 'Card',
     })) as { componentId: string };
     const instance = (await handlers['create_instance']!(ydoc, {
+      pageId,
       componentId: created.componentId,
       x: 500,
       y: 600,
@@ -90,7 +96,7 @@ describe('create_component over RPC', () => {
     expect(root?.x).toBe(500);
     expect(root?.y).toBe(600);
 
-    const children = (await handlers['list_shapes']!(ydoc, { parentId: rootId })) as {
+    const children = (await handlers['list_shapes']!(ydoc, { pageId, parentId: rootId })) as {
       shapes: Shape[];
     };
     expect(children.shapes).toHaveLength(2);
@@ -100,22 +106,29 @@ describe('create_component over RPC', () => {
   });
 
   test('an instance placed inside a frame positions relative to it', async () => {
-    const ydoc = newDoc();
-    const { frameId } = await buildCard(ydoc);
+    const { ydoc, pageId } = newDoc();
+    const { frameId } = await buildCard(ydoc, pageId);
     const created = (await handlers['create_component']!(ydoc, {
+      pageId,
       shapeIds: [frameId],
       name: 'Card',
     })) as { componentId: string };
 
-    const host = await createShape(ydoc, 'frame', { x: 1000, y: 1000, width: 400, height: 400 });
+    const host = await createShape(ydoc, pageId, 'frame', {
+      x: 1000,
+      y: 1000,
+      width: 400,
+      height: 400,
+    });
     const instance = (await handlers['create_instance']!(ydoc, {
+      pageId,
       componentId: created.componentId,
       x: 20,
       y: 20,
       parentId: host,
     })) as { rootIds: string[] };
 
-    const placed = (await handlers['list_shapes']!(ydoc, { parentId: host })) as {
+    const placed = (await handlers['list_shapes']!(ydoc, { pageId, parentId: host })) as {
       shapes: Shape[];
     };
     expect(placed.shapes).toHaveLength(1);
@@ -124,14 +137,16 @@ describe('create_component over RPC', () => {
   });
 
   test('instances keep their nesting even when IDs arrive child-first', async () => {
-    const ydoc = newDoc();
-    const { frameId, titleId, bodyId } = await buildCard(ydoc);
+    const { ydoc, pageId } = newDoc();
+    const { frameId, titleId, bodyId } = await buildCard(ydoc, pageId);
 
     const created = (await handlers['create_component']!(ydoc, {
+      pageId,
       shapeIds: [bodyId, titleId, frameId],
       name: 'Card',
     })) as { componentId: string };
     const instance = (await handlers['create_instance']!(ydoc, {
+      pageId,
       componentId: created.componentId,
       x: 0,
       y: 0,
@@ -139,20 +154,23 @@ describe('create_component over RPC', () => {
 
     expect(instance.rootIds).toHaveLength(1);
     const children = (await handlers['list_shapes']!(ydoc, {
+      pageId,
       parentId: instance.rootIds[0]!,
     })) as { shapes: Shape[] };
     expect(children.shapes).toHaveLength(2);
   });
 
   test('deleting the definition leaves already-stamped shapes on the canvas', async () => {
-    const ydoc = newDoc();
-    const { frameId } = await buildCard(ydoc);
+    const { ydoc, pageId } = newDoc();
+    const { frameId } = await buildCard(ydoc, pageId);
 
     const created = (await handlers['create_component']!(ydoc, {
+      pageId,
       shapeIds: [frameId],
       name: 'Card',
     })) as { componentId: string };
     const instance = (await handlers['create_instance']!(ydoc, {
+      pageId,
       componentId: created.componentId,
       x: 0,
       y: 0,

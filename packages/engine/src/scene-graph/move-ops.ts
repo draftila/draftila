@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import type { Shape } from '@draftila/shared';
+import { getSceneDoc, type SceneTarget } from '../pages';
 import { transformPath } from '../path-gen';
 import {
   getShapesMap,
@@ -19,12 +20,12 @@ import { getExpandedShapeIds } from './query-ops';
 import type { StackMoveDirection, LayerDropPlacement } from './types';
 
 export function moveShapesInStack(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   ids: string[],
   direction: StackMoveDirection,
 ): string[] {
-  const shapeMap = getShapeSnapshotMap(ydoc);
-  const zOrder = getZOrder(ydoc);
+  const shapeMap = getShapeSnapshotMap(scene);
+  const zOrder = getZOrder(scene);
   const orderedIds = getOrderedIds(shapeMap, zOrder.toArray());
   const topLevelIds = getTopLevelIds(ids, shapeMap);
 
@@ -44,7 +45,7 @@ export function moveShapesInStack(
     }
   }
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     let nextOrder = [...orderedIds];
 
     for (const [parentId, selectedSet] of selectedByParent) {
@@ -65,13 +66,13 @@ export function moveShapesInStack(
 }
 
 export function moveShapesByDrop(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   ids: string[],
   targetId: string,
   placement: LayerDropPlacement,
 ): string[] {
-  const shapeMap = getShapeSnapshotMap(ydoc);
-  const zOrder = getZOrder(ydoc);
+  const shapeMap = getShapeSnapshotMap(scene);
+  const zOrder = getZOrder(scene);
   const orderedIds = getOrderedIds(shapeMap, zOrder.toArray());
   const movingIds = getTopLevelIds(ids, shapeMap);
 
@@ -136,9 +137,9 @@ export function moveShapesByDrop(
     ...remainingOrder.slice(globalInsertionIndex),
   ];
 
-  const shapes = getShapesMap(ydoc);
+  const shapes = getShapesMap(scene);
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     for (const id of movingIds) {
       const shapeData = shapes.get(id);
       if (!shapeData) continue;
@@ -150,11 +151,11 @@ export function moveShapesByDrop(
   return movingIds;
 }
 
-export function nudgeShapes(ydoc: Y.Doc, ids: string[], dx: number, dy: number) {
-  const shapes = getShapesMap(ydoc);
-  const movableIds = getExpandedShapeIds(ydoc, ids);
+export function nudgeShapes(scene: SceneTarget, ids: string[], dx: number, dy: number) {
+  const shapes = getShapesMap(scene);
+  const movableIds = getExpandedShapeIds(scene, ids);
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     for (const id of movableIds) {
       const shapeData = shapes.get(id);
       if (!shapeData) continue;
@@ -187,8 +188,12 @@ export function nudgeShapes(ydoc: Y.Doc, ids: string[], dx: number, dy: number) 
   });
 }
 
-export function flipShapes(ydoc: Y.Doc, ids: string[], axis: 'horizontal' | 'vertical'): void {
-  const shapeMap = getShapeSnapshotMap(ydoc);
+export function flipShapes(
+  scene: SceneTarget,
+  ids: string[],
+  axis: 'horizontal' | 'vertical',
+): void {
+  const shapeMap = getShapeSnapshotMap(scene);
   const topLevelIds = getTopLevelIds(ids, shapeMap);
   if (topLevelIds.length === 0) return;
 
@@ -203,7 +208,7 @@ export function flipShapes(ydoc: Y.Doc, ids: string[], axis: 'horizontal' | 'ver
 
   const isMulti = selectedShapes.length > 1;
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     for (const shape of selectedShapes) {
       const update: Record<string, unknown> = {};
 
@@ -264,7 +269,7 @@ export function flipShapes(ydoc: Y.Doc, ids: string[], axis: 'horizontal' | 'ver
       }
 
       if (Object.keys(update).length > 0) {
-        updateShape(ydoc, shape.id, update as Partial<Shape>);
+        updateShape(scene, shape.id, update as Partial<Shape>);
       }
     }
   });

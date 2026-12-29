@@ -1,5 +1,6 @@
 import type * as Y from 'yjs';
 import type { FrameShape, Shape } from '@draftila/shared';
+import { getSceneDoc, type SceneTarget } from '../pages';
 import {
   isAutoLayoutFrame,
   getAutoLayoutConfig,
@@ -83,29 +84,29 @@ export interface LayoutStructure {
   childrenByParent: Map<string | null, string[]>;
 }
 
-export function buildLayoutStructure(ydoc: Y.Doc): LayoutStructure {
-  const parentMap = getParentIdMap(ydoc);
-  const orderedIds = getOrderedIds(parentMap, getZOrder(ydoc).toArray());
+export function buildLayoutStructure(scene: SceneTarget): LayoutStructure {
+  const parentMap = getParentIdMap(scene);
+  const orderedIds = getOrderedIds(parentMap, getZOrder(scene).toArray());
   return { childrenByParent: buildChildrenByParent(parentMap, orderedIds) };
 }
 
-export function applyAutoLayout(ydoc: Y.Doc, frameId: string, structure?: LayoutStructure) {
-  const frameShape = getShape(ydoc, frameId);
+export function applyAutoLayout(scene: SceneTarget, frameId: string, structure?: LayoutStructure) {
+  const frameShape = getShape(scene, frameId);
   if (!frameShape || !isAutoLayoutFrame(frameShape)) return;
 
-  const shapes = getShapesMap(ydoc);
-  const { childrenByParent } = structure ?? buildLayoutStructure(ydoc);
+  const shapes = getShapesMap(scene);
+  const { childrenByParent } = structure ?? buildLayoutStructure(scene);
 
   const children: Shape[] = [];
   for (const childId of childrenByParent.get(frameId) ?? []) {
-    const child = getShape(ydoc, childId);
+    const child = getShape(scene, childId);
     if (child) children.push(child);
   }
   const layoutChildren: LayoutChild[] = children.map(toLayoutChild);
 
   const { childLayouts, parentSize } = computeAutoLayout(frameShape as FrameShape, layoutChildren);
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     const frameData = shapes.get(frameId);
     if (frameData) {
       const frame = frameShape as FrameShape;
@@ -150,18 +151,18 @@ export function applyAutoLayout(ydoc: Y.Doc, frameId: string, structure?: Layout
   });
 }
 
-export function applyAutoLayoutForShapes(ydoc: Y.Doc, shapeIds: Iterable<string>): void {
+export function applyAutoLayoutForShapes(scene: SceneTarget, shapeIds: Iterable<string>): void {
   const depthByFrameId = new Map<string, number>();
 
   for (const shapeId of shapeIds) {
-    const shape = getShape(ydoc, shapeId);
+    const shape = getShape(scene, shapeId);
     if (!shape) continue;
 
     const ancestorIds: string[] = [];
     const autoLayoutIds = new Set<string>();
     let parentId = shape.parentId ?? null;
     while (parentId) {
-      const parent = getShape(ydoc, parentId);
+      const parent = getShape(scene, parentId);
       if (!parent) break;
       ancestorIds.push(parentId);
       if (isAutoLayoutFrame(parent)) autoLayoutIds.add(parentId);
@@ -180,22 +181,22 @@ export function applyAutoLayoutForShapes(ydoc: Y.Doc, shapeIds: Iterable<string>
     .sort(([, depthA], [, depthB]) => depthB - depthA)
     .map(([frameId]) => frameId);
 
-  const structure = buildLayoutStructure(ydoc);
+  const structure = buildLayoutStructure(scene);
   for (const frameId of frameIds) {
-    applyAutoLayout(ydoc, frameId, structure);
+    applyAutoLayout(scene, frameId, structure);
   }
 }
 
-export function applyAutoLayoutForAncestors(ydoc: Y.Doc, shapeId: string) {
-  const shape = getShape(ydoc, shapeId);
+export function applyAutoLayoutForAncestors(scene: SceneTarget, shapeId: string) {
+  const shape = getShape(scene, shapeId);
   if (!shape) return;
 
   let parentId = shape.parentId ?? null;
   while (parentId) {
-    const parent = getShape(ydoc, parentId);
+    const parent = getShape(scene, parentId);
     if (!parent) break;
     if (isAutoLayoutFrame(parent)) {
-      applyAutoLayout(ydoc, parentId);
+      applyAutoLayout(scene, parentId);
     }
     parentId = parent.parentId ?? null;
   }

@@ -1,5 +1,6 @@
 import type * as Y from 'yjs';
 import type { Point, Shape } from '@draftila/shared';
+import { getSceneDoc, type SceneTarget } from './pages';
 import { addShape, getShape, updateShape, applyAutoLayoutForShapes } from './scene-graph';
 import { applyTextAutoResize } from './text-measure';
 import {
@@ -47,7 +48,7 @@ interface InterchangeInsertResult {
 }
 
 function addInterchangeDocToYdoc(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   doc: InterchangeDocument,
   options?: ExternalPasteOptions,
 ): InterchangeInsertResult {
@@ -66,7 +67,7 @@ function addInterchangeDocToYdoc(
   let parentAbsoluteY = 0;
   let cursorPosition = options?.cursorPosition ?? null;
   if (targetParentId) {
-    const parentShape = getShape(ydoc, targetParentId);
+    const parentShape = getShape(scene, targetParentId);
     if (parentShape) {
       parentAbsoluteX = parentShape.x;
       parentAbsoluteY = parentShape.y;
@@ -105,7 +106,7 @@ function addInterchangeDocToYdoc(
   const rootIds: string[] = [];
   const allIds: string[] = [];
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     for (let i = 0; i < shapeData.length; i++) {
       const item = shapeData[i]!;
       const parentId =
@@ -113,7 +114,7 @@ function addInterchangeDocToYdoc(
           ? (indexToId.get(item.parentIndex) ?? targetParentId)
           : targetParentId;
 
-      const id = addShape(ydoc, item.type, {
+      const id = addShape(scene, item.type, {
         ...item.props,
         x: ((item.props['x'] as number) ?? 0) + offsetX + parentAbsoluteX,
         y: ((item.props['y'] as number) ?? 0) + offsetY + parentAbsoluteY,
@@ -132,7 +133,7 @@ function addInterchangeDocToYdoc(
 }
 
 export function importSvgShapes(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   svg: string,
   options?: ExternalPasteOptions,
 ): string[] {
@@ -141,7 +142,7 @@ export function importSvgShapes(
   if (!adapter) return [];
 
   const doc = adapter.import(svg.trim().startsWith('<svg') ? { text: svg } : { html: svg });
-  return addInterchangeDocToYdoc(ydoc, doc, options).rootIds;
+  return addInterchangeDocToYdoc(scene, doc, options).rootIds;
 }
 
 export interface HtmlImportResult {
@@ -151,29 +152,29 @@ export interface HtmlImportResult {
 }
 
 export function importHtmlShapes(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   html: string,
   options?: ExternalPasteOptions,
 ): HtmlImportResult {
   const { doc, warnings } = parseHtml(html);
   const inserted: InterchangeInsertResult = { rootIds: [], allIds: [] };
 
-  ydoc.transact(() => {
-    const { rootIds, allIds } = addInterchangeDocToYdoc(ydoc, doc, options);
+  getSceneDoc(scene).transact(() => {
+    const { rootIds, allIds } = addInterchangeDocToYdoc(scene, doc, options);
     inserted.rootIds = rootIds;
     inserted.allIds = allIds;
 
-    applyAutoLayoutForShapes(ydoc, allIds);
+    applyAutoLayoutForShapes(scene, allIds);
     for (const id of allIds) {
-      const shape = getShape(ydoc, id);
+      const shape = getShape(scene, id);
       if (shape && shape.type === 'text') {
         const patch = applyTextAutoResize(shape);
         if (patch) {
-          updateShape(ydoc, id, patch);
+          updateShape(scene, id, patch);
         }
       }
     }
-    applyAutoLayoutForShapes(ydoc, allIds);
+    applyAutoLayoutForShapes(scene, allIds);
   });
 
   return { rootIds: inserted.rootIds, allIds: inserted.allIds, warnings };

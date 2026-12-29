@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { sendToolRpc } from '../mcp.auth';
 import {
-  draftId,
+  draftAndPage,
   defineTool,
   SHAPE_TYPES,
   SHAPE_TYPE_DOC,
@@ -80,14 +80,15 @@ export function registerBatchTools(server: McpServer, getUserId: () => string) {
     'batch_create_shapes',
     'Create a whole shape tree in a single call — the PREFERRED way to build components, cards and sections (for entire screens from HTML/Tailwind markup, prefer import_html). All shapes are created in one document transaction with a single layout pass, so this is much faster than many create_shape calls and avoids rate limits. Express hierarchy with nested children arrays: children are parented automatically and positioned relative to their parent. The flat "$0"/"$1" parentId form is still accepted — refs index the depth-first flattened order — but nested children are clearer. Returns shapeIds in depth-first order (parents before their children). Creation order = z-order: create background shapes before foreground shapes. Limits: 100 top-level entries, 200 shapes total including nested children. Example — auto-layout card: [{ type: "frame", props: { x: 0, y: 0, width: 320, layoutSizingVertical: "hug", layoutMode: "vertical", layoutGap: 12, paddingTop: 24, paddingBottom: 24, paddingLeft: 24, paddingRight: 24, fills: [{color: "#ffffff"}], cornerRadius: 12 }, children: [{ type: "text", props: { content: "Title", fontSize: 20, fontWeight: 700 } }, { type: "text", props: { content: "Description", fontSize: 14, fills: [{color: "#666666"}] } }] }]',
     {
-      ...draftId,
+      ...draftAndPage,
       shapes: z
         .array(topLevelShape)
         .max(100)
         .describe('Array of shape trees to create, in order (max 100 top-level entries)'),
     },
-    async ({ draftId, shapes }) => {
+    async ({ draftId, pageId, shapes }) => {
       const result = await sendToolRpc(draftId as string, getUserId(), 'batch_create_shapes', {
+        pageId,
         shapes,
       });
       return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
@@ -97,9 +98,9 @@ export function registerBatchTools(server: McpServer, getUserId: () => string) {
   defineTool(
     server,
     'batch_update_shapes',
-    'Update multiple shapes in a single call. More efficient than calling update_shape multiple times. Returns { ok, results: [{ shapeId, ok, error? }] } — ok is false when any update targeted a missing shape; the valid updates are still applied.',
+    'Update multiple shapes in a single call. More efficient than calling update_shape multiple times. Returns { ok, results: [{ shapeId, ok, error? }] } — ok is false when any update names a shape or parentId that is not on the page; the valid updates are still applied.',
     {
-      ...draftId,
+      ...draftAndPage,
       updates: z
         .array(
           z.object({
@@ -110,8 +111,9 @@ export function registerBatchTools(server: McpServer, getUserId: () => string) {
         .max(100)
         .describe('Array of shape updates (max 100)'),
     },
-    async ({ draftId, updates }) => {
+    async ({ draftId, pageId, updates }) => {
       const result = await sendToolRpc(draftId as string, getUserId(), 'batch_update_shapes', {
+        pageId,
         updates,
       });
       return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };

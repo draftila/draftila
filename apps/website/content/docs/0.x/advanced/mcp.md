@@ -45,9 +45,23 @@ Add Draftila as an MCP server in your client's configuration. For Claude Desktop
 Replace the URL with your actual Draftila instance URL and use a real API key.
 :::
 
-### Choosing a Draft
+### Choosing a Draft and Page
 
-The AI agent picks a draft with `list_drafts` and passes its id to every tool. Keeping the draft open in your browser lets you watch the changes live, but it is not required.
+The AI agent picks a draft with `list_drafts` and a page with `list_pages` (or creates one with `add_page`), then passes both ids with each request. Nothing is remembered between calls, and an agent working on one page never changes which page you are viewing — unless it removes that page, in which case your editor switches to another one.
+
+- **`draftId` and `pageId`** are required by every tool that reads or writes a page's content (shapes, layout, exports, imports, icons, guides, creating components and instances, binding globals) and by `remove_page`, `rename_page`, and `set_page_background`
+- **`draftId` only** is required by the tools that work on the whole draft: `list_pages`, `add_page`, `list_components`, `remove_component`, `list_variables`, `set_variable`, `delete_variable`, and `list_icons`
+- **Neither** is required by `list_drafts` and `list_fonts`
+
+Shape ids belong to a page. Using one with a different `pageId` returns an error instead of changing the other page.
+
+Keeping the draft open in your browser lets you watch the changes live, but it is not required.
+
+### Working with Multiple Agents
+
+Because every request names its draft and page, several agents can work at the same time on different drafts, or on different pages of the same draft, without affecting each other. Give each agent its own page.
+
+Two agents can also edit the same page. Changes to different shapes are both kept, but if both change the same property of the same shape, the last write wins.
 
 ## Available Tools
 
@@ -58,11 +72,10 @@ The MCP server exposes around 50 tools organized into categories. It also sends 
 | Tool                  | Description                                 |
 | --------------------- | ------------------------------------------- |
 | `list_drafts`         | List all accessible drafts                  |
-| `list_pages`          | List pages in the current draft             |
+| `list_pages`          | List pages in a draft                       |
 | `add_page`            | Create a new page                           |
 | `remove_page`         | Delete a page                               |
 | `rename_page`         | Rename a page                               |
-| `set_active_page`     | Switch the active page                      |
 | `set_page_background` | Set a page's background color (null resets) |
 
 ### Shape Creation
@@ -166,16 +179,16 @@ Unsupported constructs are approximated and reported in the returned `warnings` 
 
 ### Guides and Globals
 
-| Tool              | Description                                         |
-| ----------------- | --------------------------------------------------- |
-| `list_guides`     | List ruler guides                                   |
-| `add_guide`       | Add a guide line                                    |
-| `remove_guide`    | Remove a guide                                      |
-| `list_variables`  | List the draft's globals, with usage counts         |
-| `set_variable`    | Create or update a global                           |
-| `delete_variable` | Delete a global (bound shapes keep their colour)    |
-| `bind_variable`   | Bind an existing shape's fill or stroke to a global |
-| `unbind_variable` | Remove a binding, keeping the colour it shows       |
+| Tool              | Description                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `list_guides`     | List ruler guides                                                                                        |
+| `add_guide`       | Add a guide line                                                                                         |
+| `remove_guide`    | Remove a guide                                                                                           |
+| `list_variables`  | List the draft's globals, with usage counts; pass `variableId` for the shapes using one, grouped by page |
+| `set_variable`    | Create or update a global                                                                                |
+| `delete_variable` | Delete a global (bound shapes keep their colour)                                                         |
+| `bind_variable`   | Bind an existing shape's fill or stroke to a global                                                      |
+| `unbind_variable` | Remove a binding, keeping the colour it shows                                                            |
 
 Globals are the draft's named colour tokens ("Globals" in the editor). Bind a fill or stroke by setting `colorVar` to the global's **id** while creating the shape, keeping `color` set as the fallback; use `bind_variable` / `unbind_variable` to change a binding on a shape that already exists. Updating a global repaints every shape bound to it across the draft.
 

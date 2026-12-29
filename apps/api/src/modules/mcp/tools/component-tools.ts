@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { sendToolRpc } from '../mcp.auth';
-import { draftId, draftAndShapes, defineTool } from './schemas';
+import { draftAndPage, draftId, draftAndShapes, defineTool } from './schemas';
 
 interface ComponentSummarySource {
   id: string;
@@ -18,8 +18,9 @@ export function registerComponentTools(server: McpServer, getUserId: () => strin
       ...draftAndShapes,
       name: z.string().describe('Component name'),
     },
-    async ({ draftId, shapeIds, name }) => {
+    async ({ draftId, pageId, shapeIds, name }) => {
       const result = await sendToolRpc(draftId as string, getUserId(), 'create_component', {
+        pageId,
         shapeIds,
         name,
       });
@@ -32,7 +33,7 @@ export function registerComponentTools(server: McpServer, getUserId: () => strin
     'create_instance',
     'Stamp out a copy of a component at a given position — use this to repeat a pattern (list items, cards, buttons) instead of recreating its shapes each time. The copy is INDEPENDENT: it gets fresh shape IDs and edits to it, or to the component, do not propagate either way. A record of which component it came from is kept, but there is no live link, no overrides and no detach. Returns { rootIds } — the new IDs of the top-level shapes, which you can then update_shape to customise (e.g. change the label text).',
     {
-      ...draftId,
+      ...draftAndPage,
       componentId: z.string().describe('The component ID to instantiate'),
       x: z
         .number()
@@ -42,8 +43,9 @@ export function registerComponentTools(server: McpServer, getUserId: () => strin
       y: z.number().describe("Y position for the instance's top-left corner"),
       parentId: z.string().optional().describe('Optional parent frame to place instance in'),
     },
-    async ({ draftId, componentId, x, y, parentId }) => {
+    async ({ draftId, pageId, componentId, x, y, parentId }) => {
       const result = await sendToolRpc(draftId as string, getUserId(), 'create_instance', {
+        pageId,
         componentId,
         x,
         y,

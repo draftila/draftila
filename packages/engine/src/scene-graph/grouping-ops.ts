@@ -1,5 +1,5 @@
-import type * as Y from 'yjs';
 import type { Shape } from '@draftila/shared';
+import { getSceneDoc, type SceneTarget } from '../pages';
 import {
   getShapesMap,
   getZOrder,
@@ -13,8 +13,8 @@ import {
 import { replaceZOrder } from './z-order';
 import { addShape } from './shape-crud';
 
-export function groupShapes(ydoc: Y.Doc, ids: string[]): string | null {
-  const shapeMap = getShapeSnapshotMap(ydoc);
+export function groupShapes(scene: SceneTarget, ids: string[]): string | null {
+  const shapeMap = getShapeSnapshotMap(scene);
   const topLevelIds = getTopLevelIds(ids, shapeMap);
 
   if (topLevelIds.length < 2) return null;
@@ -34,7 +34,7 @@ export function groupShapes(ydoc: Y.Doc, ids: string[]): string | null {
   );
   const groupParentId = sameParent ? firstParentId : null;
 
-  const groupId = addShape(ydoc, 'group', {
+  const groupId = addShape(scene, 'group', {
     x: bounds.x,
     y: bounds.y,
     width: bounds.width,
@@ -43,17 +43,17 @@ export function groupShapes(ydoc: Y.Doc, ids: string[]): string | null {
     name: 'Group',
   });
 
-  const shapes = getShapesMap(ydoc);
-  const zOrder = getZOrder(ydoc);
+  const shapes = getShapesMap(scene);
+  const zOrder = getZOrder(scene);
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     for (const id of topLevelIds) {
       const shapeData = shapes.get(id);
       if (!shapeData) continue;
       shapeData.set('parentId', groupId);
     }
 
-    const currentOrder = getOrderedIds(getShapeSnapshotMap(ydoc), zOrder.toArray());
+    const currentOrder = getOrderedIds(getShapeSnapshotMap(scene), zOrder.toArray());
     const maxSelectedIndex = Math.max(
       ...topLevelIds.map((id) => currentOrder.indexOf(id)).filter((index) => index >= 0),
     );
@@ -67,21 +67,21 @@ export function groupShapes(ydoc: Y.Doc, ids: string[]): string | null {
   return groupId;
 }
 
-export function ungroupShapes(ydoc: Y.Doc, ids: string[]): string[] {
-  const shapeMap = getShapeSnapshotMap(ydoc);
-  const orderedIds = getOrderedIds(shapeMap, getZOrder(ydoc).toArray());
+export function ungroupShapes(scene: SceneTarget, ids: string[]): string[] {
+  const shapeMap = getShapeSnapshotMap(scene);
+  const orderedIds = getOrderedIds(shapeMap, getZOrder(scene).toArray());
   const childrenByParent = buildChildrenByParent(shapeMap, orderedIds);
   const topLevelIds = getTopLevelIds(ids, shapeMap);
 
   const groupIds = topLevelIds.filter((id) => shapeMap.get(id)?.type === 'group');
   if (groupIds.length === 0) return [];
 
-  const shapes = getShapesMap(ydoc);
-  const zOrder = getZOrder(ydoc);
+  const shapes = getShapesMap(scene);
+  const zOrder = getZOrder(scene);
   const selectedChildIds: string[] = [];
 
-  ydoc.transact(() => {
-    let nextOrder = getOrderedIds(getShapeSnapshotMap(ydoc), zOrder.toArray());
+  getSceneDoc(scene).transact(() => {
+    let nextOrder = getOrderedIds(getShapeSnapshotMap(scene), zOrder.toArray());
 
     for (const groupId of groupIds) {
       const group = shapeMap.get(groupId);
@@ -131,8 +131,8 @@ export function ungroupShapes(ydoc: Y.Doc, ids: string[]): string[] {
   return selectedChildIds;
 }
 
-export function frameSelection(ydoc: Y.Doc, ids: string[]): string | null {
-  const shapeMap = getShapeSnapshotMap(ydoc);
+export function frameSelection(scene: SceneTarget, ids: string[]): string | null {
+  const shapeMap = getShapeSnapshotMap(scene);
   const topLevelIds = getTopLevelIds(ids, shapeMap);
   if (topLevelIds.length === 0) return null;
 
@@ -151,7 +151,7 @@ export function frameSelection(ydoc: Y.Doc, ids: string[]): string | null {
   );
   const frameParentId = sameParent ? firstParentId : null;
 
-  const frameId = addShape(ydoc, 'frame', {
+  const frameId = addShape(scene, 'frame', {
     x: bounds.x,
     y: bounds.y,
     width: bounds.width,
@@ -160,17 +160,17 @@ export function frameSelection(ydoc: Y.Doc, ids: string[]): string | null {
     name: 'Frame',
   });
 
-  const shapes = getShapesMap(ydoc);
-  const zOrder = getZOrder(ydoc);
+  const shapes = getShapesMap(scene);
+  const zOrder = getZOrder(scene);
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     for (const id of topLevelIds) {
       const shapeData = shapes.get(id);
       if (!shapeData) continue;
       shapeData.set('parentId', frameId);
     }
 
-    const currentOrder = getOrderedIds(getShapeSnapshotMap(ydoc), zOrder.toArray());
+    const currentOrder = getOrderedIds(getShapeSnapshotMap(scene), zOrder.toArray());
     const maxSelectedIndex = Math.max(
       ...topLevelIds.map((id) => currentOrder.indexOf(id)).filter((index) => index >= 0),
     );

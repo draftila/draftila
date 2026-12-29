@@ -212,6 +212,9 @@ export {
 
 export {
   type PageData,
+  type PageScope,
+  getPageScope,
+  ensureFirstPage,
   initPages,
   ensureDefaultPage,
   getPages,

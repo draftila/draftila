@@ -1,5 +1,7 @@
-export type { RpcArgs, RpcHandler } from './types';
+export type { PageRpcHandler, RpcArgs, RpcHandler } from './types';
 export {
+  onPage,
+  requireShapes,
   sortByDepth,
   collectShapesWithDescendants,
   toAbsoluteProps,

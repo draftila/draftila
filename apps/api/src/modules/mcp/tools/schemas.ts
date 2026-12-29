@@ -3,19 +3,19 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 export const draftId = { draftId: z.string().describe('The draft ID to operate on') };
 
-export const draftAndShape = {
+export const draftAndPage = {
   ...draftId,
+  pageId: z.string().describe('The page ID to operate on, from list_pages or add_page'),
+};
+
+export const draftAndShape = {
+  ...draftAndPage,
   shapeId: z.string().describe('The shape ID'),
 };
 
 export const draftAndShapes = {
-  ...draftId,
+  ...draftAndPage,
   shapeIds: z.array(z.string()).describe('Array of shape IDs'),
-};
-
-export const draftAndPage = {
-  ...draftId,
-  pageId: z.string().describe('The page ID'),
 };
 
 export const SHAPE_TYPES = [

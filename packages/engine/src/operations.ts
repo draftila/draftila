@@ -1,5 +1,6 @@
 import type * as Y from 'yjs';
 import type { Shape, ShapeType } from '@draftila/shared';
+import { getSceneDoc, type SceneTarget } from './pages';
 import {
   addShape,
   updateShape,
@@ -33,22 +34,22 @@ import {
 } from './clipboard';
 
 export function opCreateShape(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   type: ShapeType,
   props?: Partial<Shape>,
   childIndex?: number,
 ): string {
-  const id = addShape(ydoc, type, props, childIndex);
+  const id = addShape(scene, type, props, childIndex);
   if (type === 'text') {
-    const shape = getShape(ydoc, id);
+    const shape = getShape(scene, id);
     if (shape) {
       const patch = applyTextAutoResize(shape);
       if (patch) {
-        updateShape(ydoc, id, patch);
+        updateShape(scene, id, patch);
       }
     }
   }
-  applyAutoLayoutForAncestors(ydoc, id);
+  applyAutoLayoutForAncestors(scene, id);
   return id;
 }
 
@@ -59,57 +60,57 @@ export interface BatchCreateItem {
   parentRef?: number;
 }
 
-export function opBatchCreateShapes(ydoc: Y.Doc, items: BatchCreateItem[]): string[] {
+export function opBatchCreateShapes(scene: SceneTarget, items: BatchCreateItem[]): string[] {
   const ids: string[] = [];
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     for (const item of items) {
       let props = item.props;
       if (item.parentRef !== undefined) {
         const parentId = ids[item.parentRef];
         if (parentId) {
           props = { ...props, parentId };
-          const parent = getShape(ydoc, parentId);
+          const parent = getShape(scene, parentId);
           if (parent) {
             if (typeof props.x === 'number') props.x = props.x + parent.x;
             if (typeof props.y === 'number') props.y = props.y + parent.y;
           }
         }
       }
-      const id = addShape(ydoc, item.type, props, item.childIndex);
+      const id = addShape(scene, item.type, props, item.childIndex);
       if (item.type === 'text') {
-        const shape = getShape(ydoc, id);
+        const shape = getShape(scene, id);
         if (shape) {
           const patch = applyTextAutoResize(shape);
           if (patch) {
-            updateShape(ydoc, id, patch);
+            updateShape(scene, id, patch);
           }
         }
       }
       ids.push(id);
     }
-    applyAutoLayoutForShapes(ydoc, ids);
+    applyAutoLayoutForShapes(scene, ids);
   });
   return ids;
 }
 
-export function opUpdateShape(ydoc: Y.Doc, shapeId: string, props: Partial<Shape>): void {
-  const before = getShape(ydoc, shapeId);
-  updateShape(ydoc, shapeId, props);
+export function opUpdateShape(scene: SceneTarget, shapeId: string, props: Partial<Shape>): void {
+  const before = getShape(scene, shapeId);
+  updateShape(scene, shapeId, props);
 
   if (
     before &&
     before.type !== 'frame' &&
     (typeof props.x === 'number' || typeof props.y === 'number')
   ) {
-    const after = getShape(ydoc, shapeId);
+    const after = getShape(scene, shapeId);
     if (after) {
       const dx = after.x - before.x;
       const dy = after.y - before.y;
       if (dx !== 0 || dy !== 0) {
-        const children = getChildShapes(ydoc, shapeId);
+        const children = getChildShapes(scene, shapeId);
         if (children.length > 0) {
           nudgeShapes(
-            ydoc,
+            scene,
             children.map((c) => c.id),
             dx,
             dy,
@@ -119,37 +120,37 @@ export function opUpdateShape(ydoc: Y.Doc, shapeId: string, props: Partial<Shape
     }
   }
 
-  const updated = getShape(ydoc, shapeId);
+  const updated = getShape(scene, shapeId);
   if (updated && isAutoLayoutFrame(updated)) {
-    applyAutoLayout(ydoc, shapeId);
+    applyAutoLayout(scene, shapeId);
   }
-  applyAutoLayoutForAncestors(ydoc, shapeId);
+  applyAutoLayoutForAncestors(scene, shapeId);
 }
 
 export function opBatchUpdateShapes(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   updates: Array<{ shapeId: string; props: Partial<Shape> }>,
 ): void {
   const affectedIds = new Set<string>();
 
   for (const update of updates) {
-    const before = getShape(ydoc, update.shapeId);
-    updateShape(ydoc, update.shapeId, update.props);
+    const before = getShape(scene, update.shapeId);
+    updateShape(scene, update.shapeId, update.props);
 
     if (
       before &&
       before.type !== 'frame' &&
       (typeof update.props.x === 'number' || typeof update.props.y === 'number')
     ) {
-      const after = getShape(ydoc, update.shapeId);
+      const after = getShape(scene, update.shapeId);
       if (after) {
         const dx = after.x - before.x;
         const dy = after.y - before.y;
         if (dx !== 0 || dy !== 0) {
-          const children = getChildShapes(ydoc, update.shapeId);
+          const children = getChildShapes(scene, update.shapeId);
           if (children.length > 0) {
             nudgeShapes(
-              ydoc,
+              scene,
               children.map((c) => c.id),
               dx,
               dy,
@@ -163,148 +164,156 @@ export function opBatchUpdateShapes(
   }
 
   for (const id of affectedIds) {
-    const updated = getShape(ydoc, id);
+    const updated = getShape(scene, id);
     if (updated && isAutoLayoutFrame(updated)) {
-      applyAutoLayout(ydoc, id);
+      applyAutoLayout(scene, id);
     }
-    applyAutoLayoutForAncestors(ydoc, id);
+    applyAutoLayoutForAncestors(scene, id);
   }
 }
 
-export function opDeleteShapes(ydoc: Y.Doc, shapeIds: string[]): void {
+export function opDeleteShapes(scene: SceneTarget, shapeIds: string[]): void {
   const parentIds = shapeIds
-    .map((id) => getShape(ydoc, id)?.parentId)
+    .map((id) => getShape(scene, id)?.parentId)
     .filter((id): id is string => !!id);
   const uniqueParents = [...new Set(parentIds)];
 
-  deleteShapes(ydoc, shapeIds);
+  deleteShapes(scene, shapeIds);
 
   for (const parentId of uniqueParents) {
-    const parent = getShape(ydoc, parentId);
+    const parent = getShape(scene, parentId);
     if (parent && isAutoLayoutFrame(parent)) {
-      applyAutoLayout(ydoc, parentId);
+      applyAutoLayout(scene, parentId);
     }
-    applyAutoLayoutForAncestors(ydoc, parentId);
+    applyAutoLayoutForAncestors(scene, parentId);
   }
 }
 
-export function opNudgeShapes(ydoc: Y.Doc, shapeIds: string[], dx: number, dy: number): void {
-  nudgeShapes(ydoc, shapeIds, dx, dy);
+export function opNudgeShapes(
+  scene: SceneTarget,
+  shapeIds: string[],
+  dx: number,
+  dy: number,
+): void {
+  nudgeShapes(scene, shapeIds, dx, dy);
   for (const id of shapeIds) {
-    applyAutoLayoutForAncestors(ydoc, id);
+    applyAutoLayoutForAncestors(scene, id);
   }
 }
 
 export function opFlipShapes(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   shapeIds: string[],
   axis: 'horizontal' | 'vertical',
 ): void {
-  flipShapes(ydoc, shapeIds, axis);
+  flipShapes(scene, shapeIds, axis);
 }
 
-export function opGroupShapes(ydoc: Y.Doc, shapeIds: string[]): string | null {
-  const groupId = groupShapes(ydoc, shapeIds);
+export function opGroupShapes(scene: SceneTarget, shapeIds: string[]): string | null {
+  const groupId = groupShapes(scene, shapeIds);
   if (groupId) {
-    applyAutoLayoutForAncestors(ydoc, groupId);
+    applyAutoLayoutForAncestors(scene, groupId);
   }
   return groupId;
 }
 
-export function opUngroupShapes(ydoc: Y.Doc, shapeIds: string[]): string[] {
-  const childIds = ungroupShapes(ydoc, shapeIds);
+export function opUngroupShapes(scene: SceneTarget, shapeIds: string[]): string[] {
+  const childIds = ungroupShapes(scene, shapeIds);
   for (const id of childIds) {
-    applyAutoLayoutForAncestors(ydoc, id);
+    applyAutoLayoutForAncestors(scene, id);
   }
   return childIds;
 }
 
-export function opFrameSelection(ydoc: Y.Doc, shapeIds: string[]): string | null {
-  const frameId = frameSelection(ydoc, shapeIds);
+export function opFrameSelection(scene: SceneTarget, shapeIds: string[]): string | null {
+  const frameId = frameSelection(scene, shapeIds);
   if (frameId) {
-    applyAutoLayoutForAncestors(ydoc, frameId);
+    applyAutoLayoutForAncestors(scene, frameId);
   }
   return frameId;
 }
 
 export function opMoveInStack(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   shapeIds: string[],
   direction: StackMoveDirection,
 ): string[] {
-  return moveShapesInStack(ydoc, shapeIds, direction);
+  return moveShapesInStack(scene, shapeIds, direction);
 }
 
 export function opMoveByDrop(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   shapeIds: string[],
   targetId: string,
   placement: LayerDropPlacement,
 ): string[] {
   const oldParentIds = shapeIds
-    .map((id) => getShape(ydoc, id)?.parentId)
+    .map((id) => getShape(scene, id)?.parentId)
     .filter((id): id is string => !!id);
   const uniqueOldParents = [...new Set(oldParentIds)];
 
-  const movedIds = moveShapesByDrop(ydoc, shapeIds, targetId, placement);
+  const movedIds = moveShapesByDrop(scene, shapeIds, targetId, placement);
 
   for (const parentId of uniqueOldParents) {
-    const parent = getShape(ydoc, parentId);
+    const parent = getShape(scene, parentId);
     if (parent && isAutoLayoutFrame(parent)) {
-      applyAutoLayout(ydoc, parentId);
+      applyAutoLayout(scene, parentId);
     }
   }
 
   for (const id of movedIds) {
-    applyAutoLayoutForAncestors(ydoc, id);
+    applyAutoLayoutForAncestors(scene, id);
   }
   return movedIds;
 }
 
 export function opAlignShapes(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   shapeIds: string[],
   alignment: 'left' | 'center-h' | 'right' | 'top' | 'center-v' | 'bottom',
 ): void {
-  const allShapes = getAllShapes(ydoc);
+  const allShapes = getAllShapes(scene);
   const shapeSet = new Set(shapeIds);
   const shapes = allShapes.filter((s) => shapeSet.has(s.id));
   const updates = alignShapes(shapes, alignment);
   for (const [id, pos] of updates) {
-    opUpdateShape(ydoc, id, pos as Partial<Shape>);
+    opUpdateShape(scene, id, pos as Partial<Shape>);
   }
 }
 
 export function opDistributeShapes(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   shapeIds: string[],
   direction: 'horizontal' | 'vertical',
 ): void {
-  const allShapes = getAllShapes(ydoc);
+  const allShapes = getAllShapes(scene);
   const shapeSet = new Set(shapeIds);
   const shapes = allShapes.filter((s) => shapeSet.has(s.id));
   const updates = distributeShapes(shapes, direction);
   for (const [id, pos] of updates) {
-    opUpdateShape(ydoc, id, pos as Partial<Shape>);
+    opUpdateShape(scene, id, pos as Partial<Shape>);
   }
 }
 
 export function opBooleanOperation(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   shapeIds: string[],
   operation: BooleanOperation,
 ): string | null {
-  const resultId = applyBooleanOperation(ydoc, shapeIds, operation);
+  const resultId = applyBooleanOperation(scene, shapeIds, operation);
   if (resultId) {
-    applyAutoLayoutForAncestors(ydoc, resultId);
+    applyAutoLayoutForAncestors(scene, resultId);
   }
   return resultId;
 }
 
-export function opDuplicateShapesInPlace(ydoc: Y.Doc, shapeIds: string[]): Map<string, string> {
-  const idMap = duplicateShapesInPlace(ydoc, shapeIds);
+export function opDuplicateShapesInPlace(
+  scene: SceneTarget,
+  shapeIds: string[],
+): Map<string, string> {
+  const idMap = duplicateShapesInPlace(scene, shapeIds);
   for (const newId of idMap.values()) {
-    applyAutoLayoutForAncestors(ydoc, newId);
+    applyAutoLayoutForAncestors(scene, newId);
   }
   return idMap;
 }

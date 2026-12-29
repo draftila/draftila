@@ -88,12 +88,17 @@ describe('mcp visibility tools', () => {
     return JSON.parse(content[0]?.text ?? '{}') as T;
   }
 
-  async function seedDraft(): Promise<string> {
+  async function seedDraft(): Promise<{ draftId: string; pageId: string }> {
     const draft = await draftsService.create({ name: 'Visibility Draft', projectId });
     seededDrafts.push(draft.id);
+    const { pages } = await callTool<{ pages: Array<{ id: string }> }>('list_pages', {
+      draftId: draft.id,
+    });
+    const pageId = pages[0]!.id;
 
     await callTool('batch_create_shapes', {
       draftId: draft.id,
+      pageId,
       shapes: [
         {
           type: 'frame',
@@ -131,13 +136,14 @@ describe('mcp visibility tools', () => {
         },
       ],
     });
-    return draft.id;
+    return { draftId: draft.id, pageId };
   }
 
   test('compact list_shapes includes content, layoutMode, fill, and hidden flag', async () => {
-    const draftId = await seedDraft();
+    const { draftId, pageId } = await seedDraft();
     const { shapes } = await callTool<{ shapes: CompactShape[] }>('list_shapes', {
       draftId,
+      pageId,
       compact: true,
     });
 
@@ -156,10 +162,11 @@ describe('mcp visibility tools', () => {
   });
 
   test('find_shapes filters by name, type, and text with pagination', async () => {
-    const draftId = await seedDraft();
+    const { draftId, pageId } = await seedDraft();
 
     const byName = await callTool<{ matches: CompactShape[]; total: number }>('find_shapes', {
       draftId,
+      pageId,
       query: 'card',
     });
     expect(byName.total).toBe(1);
@@ -167,6 +174,7 @@ describe('mcp visibility tools', () => {
 
     const byText = await callTool<{ matches: CompactShape[]; total: number }>('find_shapes', {
       draftId,
+      pageId,
       text: 'sign in',
     });
     expect(byText.total).toBe(1);
@@ -174,12 +182,14 @@ describe('mcp visibility tools', () => {
 
     const byType = await callTool<{ matches: CompactShape[]; total: number }>('find_shapes', {
       draftId,
+      pageId,
       type: 'text',
     });
     expect(byType.total).toBe(2);
 
     const paged = await callTool<{ matches: CompactShape[]; total: number }>('find_shapes', {
       draftId,
+      pageId,
       type: 'text',
       limit: 1,
       offset: 1,
@@ -187,13 +197,13 @@ describe('mcp visibility tools', () => {
     expect(paged.total).toBe(2);
     expect(paged.matches).toHaveLength(1);
 
-    const invalid = await callTool<{ error?: string }>('find_shapes', { draftId });
+    const invalid = await callTool<{ error?: string }>('find_shapes', { draftId, pageId });
     expect(invalid.error).toContain('at least one');
   });
 
   test('export_html returns a tailwind document for the shapes', async () => {
-    const draftId = await seedDraft();
-    const content = await callToolContent('export_html', { draftId });
+    const { draftId, pageId } = await seedDraft();
+    const content = await callToolContent('export_html', { draftId, pageId });
     const html = content[0]?.text ?? '';
     expect(html.toLowerCase()).toContain('<!doctype html>');
     expect(html).toContain('flex-col');
@@ -201,9 +211,10 @@ describe('mcp visibility tools', () => {
   });
 
   test('export_png captures an exact region', async () => {
-    const draftId = await seedDraft();
+    const { draftId, pageId } = await seedDraft();
     const content = await callToolContent('export_png', {
       draftId,
+      pageId,
       x: 0,
       y: 0,
       width: 120,
@@ -216,9 +227,10 @@ describe('mcp visibility tools', () => {
   });
 
   test('export_png clamps oversized outputs', async () => {
-    const draftId = await seedDraft();
+    const { draftId, pageId } = await seedDraft();
     const content = await callToolContent('export_png', {
       draftId,
+      pageId,
       x: 0,
       y: 0,
       width: 5000,
@@ -231,7 +243,7 @@ describe('mcp visibility tools', () => {
   });
 
   test('set_page_background is reflected in list_pages', async () => {
-    const draftId = await seedDraft();
+    const { draftId } = await seedDraft();
     const { pageId } = await callTool<{ pageId: string }>('add_page', {
       draftId,
       name: 'Background page',

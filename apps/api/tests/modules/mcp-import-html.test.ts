@@ -79,19 +79,24 @@ describe('mcp import_html', () => {
     return JSON.parse(body.result?.content?.[0]?.text ?? '{}') as T;
   }
 
-  async function createDraft(): Promise<string> {
+  async function createDraft(): Promise<{ draftId: string; pageId: string }> {
     const draft = await draftsService.create({ name: 'Import Draft', projectId });
     seededDrafts.push(draft.id);
-    return draft.id;
+    const { pages } = await callTool<{ pages: Array<{ id: string }> }>('list_pages', {
+      draftId: draft.id,
+    });
+    const pageId = pages[0]!.id;
+    return { draftId: draft.id, pageId };
   }
 
   test('imports a tailwind card as a shape tree with localized images and warnings', async () => {
-    const draftId = await createDraft();
+    const { draftId, pageId } = await createDraft();
 
     const result = await callTool<{ shapeIds: string[]; count: number; warnings: string[] }>(
       'import_html',
       {
         draftId,
+        pageId,
         html: `
           <div class="flex flex-col gap-3 p-6 rounded-xl bg-white w-80 grid-cols-2">
             <h2 class="text-xl font-bold">Hello</h2>
@@ -105,7 +110,7 @@ describe('mcp import_html', () => {
     expect(result.count).toBe(3);
     expect(result.warnings.some((warning) => warning.includes('grid'))).toBe(true);
 
-    const listed = await callTool<{ shapes: ShapeResult[] }>('list_shapes', { draftId });
+    const listed = await callTool<{ shapes: ShapeResult[] }>('list_shapes', { draftId, pageId });
     const frame = listed.shapes.find((shape) => shape.type === 'frame')!;
     const text = listed.shapes.find((shape) => shape.type === 'text')!;
     const image = listed.shapes.find((shape) => shape.type === 'image')!;
@@ -121,18 +126,20 @@ describe('mcp import_html', () => {
   });
 
   test('rejects oversized html payloads', async () => {
-    const draftId = await createDraft();
+    const { draftId, pageId } = await createDraft();
     const body = await callToolRaw('import_html', {
       draftId,
+      pageId,
       html: `<div>${'x'.repeat(520_000)}</div>`,
     });
     expect(body.result?.isError ?? body.error !== undefined).toBe(true);
   });
 
   test('reports unknown classes as warnings without failing the import', async () => {
-    const draftId = await createDraft();
+    const { draftId, pageId } = await createDraft();
     const result = await callTool<{ shapeIds: string[]; warnings: string[] }>('import_html', {
       draftId,
+      pageId,
       html: '<p class="text-lg totally-made-up-class">Text</p>',
     });
     expect(result.shapeIds).toHaveLength(1);

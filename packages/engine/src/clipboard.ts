@@ -1,5 +1,6 @@
 import type * as Y from 'yjs';
 import type { Point, Shape } from '@draftila/shared';
+import type { SceneTarget } from './pages';
 import {
   addShape,
   deleteShapes,
@@ -188,10 +189,10 @@ export function duplicateShapes(ydoc: Y.Doc, ids: string[]): string[] {
   return pasteShapes(ydoc, { selectedIds: ids });
 }
 
-export function duplicateShapesInPlace(ydoc: Y.Doc, ids: string[]): Map<string, string> {
-  const topLevelIds = getTopLevelSelectedShapeIds(ydoc, ids);
-  const expandedIds = new Set(getExpandedShapeIds(ydoc, topLevelIds));
-  const shapes = getAllShapes(ydoc).filter((shape) => expandedIds.has(shape.id));
+export function duplicateShapesInPlace(scene: SceneTarget, ids: string[]): Map<string, string> {
+  const topLevelIds = getTopLevelSelectedShapeIds(scene, ids);
+  const expandedIds = new Set(getExpandedShapeIds(scene, topLevelIds));
+  const shapes = getAllShapes(scene).filter((shape) => expandedIds.has(shape.id));
 
   if (shapes.length === 0) return new Map();
 
@@ -202,7 +203,7 @@ export function duplicateShapesInPlace(ydoc: Y.Doc, ids: string[]): Map<string, 
     const isTopLevel = !shape.parentId || !shapeById.has(shape.parentId);
     const parentId = isTopLevel ? shape.parentId : (oldToNewIds.get(shape.parentId!) ?? null);
     const { id: _id, ...rest } = shape;
-    const newId = addShape(ydoc, shape.type, {
+    const newId = addShape(scene, shape.type, {
       ...rest,
       parentId,
       name: shape.name,

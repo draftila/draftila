@@ -45,6 +45,7 @@ interface Room {
 }
 
 const rooms = new Map<string, Room>();
+const roomCreations = new Map<string, Promise<Room>>();
 const connectionData = new Map<WsLike, WsData>();
 
 function getRoomConnections(draftId: string): Set<WsLike> | undefined {
@@ -55,6 +56,15 @@ export async function getOrCreateRoom(draftId: string): Promise<Room> {
   const existing = rooms.get(draftId);
   if (existing) return existing;
 
+  const pending = roomCreations.get(draftId);
+  if (pending) return pending;
+
+  const creation = createRoom(draftId).finally(() => roomCreations.delete(draftId));
+  roomCreations.set(draftId, creation);
+  return creation;
+}
+
+async function createRoom(draftId: string): Promise<Room> {
   const ydoc = new Y.Doc();
   const awareness = new awarenessProtocol.Awareness(ydoc);
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as Y from 'yjs';
 import { db } from '../../src/db';
 import { cleanDatabase } from '../helpers';
@@ -193,5 +193,34 @@ describe('collaboration update log', () => {
 
     const exported = await draftsService.exportDraft(draftId);
     expect(exported).not.toBeNull();
+  });
+});
+
+describe('collaboration room creation', () => {
+  test('concurrent first calls share one room', async () => {
+    const [first, second] = await Promise.all([getOrCreateRoom(draftId), getOrCreateRoom(draftId)]);
+
+    expect(second).toBe(first);
+    expect(getRoomCount()).toBe(1);
+  });
+
+  test('a failed load does not block a later attempt', async () => {
+    const load = spyOn(draftsService, 'loadYjsState').mockRejectedValueOnce(
+      new Error('load failed'),
+    );
+
+    try {
+      const attempts = await Promise.allSettled([
+        getOrCreateRoom(draftId),
+        getOrCreateRoom(draftId),
+      ]);
+      expect(attempts.map((attempt) => attempt.status)).toEqual(['rejected', 'rejected']);
+      expect(getRoomCount()).toBe(0);
+
+      const room = await getOrCreateRoom(draftId);
+      expect(await getOrCreateRoom(draftId)).toBe(room);
+    } finally {
+      load.mockRestore();
+    }
   });
 });

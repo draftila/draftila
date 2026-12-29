@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GlobalFonts } from '@napi-rs/canvas';
-import { addShape } from '@draftila/engine';
+import { addShape, ensureFirstPage } from '@draftila/engine';
 import { app } from '../../src/app';
 import { resetRateLimitStore } from '../../src/common/middleware/rate-limit';
 import * as apiKeysService from '../../src/modules/api-keys/api-keys.service';
@@ -63,10 +63,13 @@ describe('mcp', () => {
   });
 
   /** A draft whose room ydoc holds one text shape, ready for the export tools. */
-  async function seedTextDraft(props: Record<string, unknown>): Promise<string> {
+  async function seedTextDraft(
+    props: Record<string, unknown>,
+  ): Promise<{ draftId: string; pageId: string }> {
     const draft = await draftsService.create({ name: 'Export Draft', projectId });
     const room = await collaborationService.getOrCreateRoom(draft.id);
-    addShape(room.ydoc, 'text', {
+    const pageId = ensureFirstPage(room.ydoc);
+    addShape({ ydoc: room.ydoc, pageId }, 'text', {
       x: 0,
       y: 0,
       width: 400,
@@ -76,7 +79,7 @@ describe('mcp', () => {
       ...props,
     });
     seededDrafts.push(draft.id);
-    return draft.id;
+    return { draftId: draft.id, pageId };
   }
 
   async function uploadFont(source: string | Buffer, name: string) {
@@ -296,7 +299,7 @@ describe('mcp', () => {
       const romanDraft = await seedTextDraft({ fontFamily: romanAlias, fontWeight: 400 });
       const italicDraft = await seedTextDraft({ fontFamily: italicAlias, fontWeight: 400 });
 
-      const roman = await callTool('export_png', { draftId: romanDraft, scale: 1 });
+      const roman = await callTool('export_png', { ...romanDraft, scale: 1 });
       expect(roman[0]?.type).toBe('image');
       expect(roman[0]?.mimeType).toBe('image/png');
       // A blank 400×80 PNG base64s to under 500 chars — this guards against an empty render.
@@ -311,7 +314,7 @@ describe('mcp', () => {
       // unregistered-alias control does NOT work here: `GlobalFonts.remove`, which the upload
       // renderability guard calls, leaves the removed typeface as skia's fallback for unknown
       // families, so a control alias measures identically.)
-      const italic = await callTool('export_png', { draftId: italicDraft, scale: 1 });
+      const italic = await callTool('export_png', { ...italicDraft, scale: 1 });
       expect(familyStyles(italicAlias)).toEqual([{ weight: 700, style: 'italic' }]);
       expect(italic[0]?.data).toBeDefined();
       expect(italic[0]?.data).not.toBe(roman[0]?.data);
@@ -328,7 +331,7 @@ describe('mcp', () => {
       await uploadFont('JetBrainsMono-Regular.woff2', uploadedAs);
 
       const draft = await seedTextDraft({ fontFamily: docSpelling, fontWeight: 400 });
-      await callTool('export_png', { draftId: draft, scale: 1 });
+      await callTool('export_png', { ...draft, scale: 1 });
 
       expect(familyStyles(docSpelling)).toEqual([{ weight: 400, style: 'normal' }]);
       expect(familyStyles(uploadedAs)).toEqual([]);
@@ -342,7 +345,7 @@ describe('mcp', () => {
       const italic = uploaded.data.variants.find((v) => v.style === 'italic')!;
 
       const draft = await seedTextDraft({ fontFamily: alias, fontWeight: 400 });
-      await callTool('export_png', { draftId: draft, scale: 1 });
+      await callTool('export_png', { ...draft, scale: 1 });
       expect(familyStyles(alias)).toHaveLength(2);
 
       const del = await app.request(`/api/fonts/${familyId}/variants/${italic.id}`, {
@@ -351,12 +354,12 @@ describe('mcp', () => {
       });
       expect(del.status).toBe(200);
 
-      await callTool('export_png', { draftId: draft, scale: 1 });
+      await callTool('export_png', { ...draft, scale: 1 });
       expect(familyStyles(alias)).toEqual([{ weight: 400, style: 'normal' }]);
 
       // Adding the variant back must bump the token again, or the family stays one-variant.
       await uploadFont('JetBrainsMono-BoldItalic.woff2', alias);
-      await callTool('export_png', { draftId: draft, scale: 1 });
+      await callTool('export_png', { ...draft, scale: 1 });
       expect(familyStyles(alias)).toHaveLength(2);
       expect(familyStyles(alias)).toContainEqual({ weight: 700, style: 'italic' });
     });
@@ -371,13 +374,13 @@ describe('mcp', () => {
       );
 
       const draft = await seedTextDraft({ fontFamily: alias, fontWeight: 400 });
-      await callTool('export_png', { draftId: draft, scale: 1 });
+      await callTool('export_png', { ...draft, scale: 1 });
       expect(familyStyles(alias)).toEqual([{ weight: 400, style: 'normal' }]);
 
       // The custom family carries a DIFFERENT style triple, so a surviving Google registration
       // under the same alias would still be visible here.
       await uploadFont('JetBrainsMono-BoldItalic.woff2', alias);
-      await callTool('export_png', { draftId: draft, scale: 1 });
+      await callTool('export_png', { ...draft, scale: 1 });
       expect(familyStyles(alias)).toEqual([{ weight: 700, style: 'italic' }]);
     });
 
@@ -386,7 +389,7 @@ describe('mcp', () => {
       await uploadFont('JetBrainsMono-Regular.woff2', alias);
       const draft = await seedTextDraft({ fontFamily: alias });
 
-      const content = await callTool('export_svg', { draftId: draft });
+      const content = await callTool('export_svg', { ...draft });
       const svg = content[0]?.text ?? '';
       expect(svg).toContain('@font-face');
       expect(svg).toContain(`font-family: "${alias}"`);
@@ -402,7 +405,7 @@ describe('mcp', () => {
       await uploadFont(padded, alias);
       const draft = await seedTextDraft({ fontFamily: alias });
 
-      const content = await callTool('export_svg', { draftId: draft });
+      const content = await callTool('export_svg', { ...draft });
       const svg = content[0]?.text ?? '';
       expect(svg).toContain('exceeds embed size limit');
       expect(svg).toContain(alias);
@@ -414,7 +417,7 @@ describe('mcp', () => {
       const uploaded = await uploadFont('JetBrainsMono-Regular.woff2', alias);
       const draft = await seedTextDraft({ fontFamily: alias });
 
-      const content = await callTool('export_css', { draftId: draft });
+      const content = await callTool('export_css', { ...draft });
       const css = content[0]?.text ?? '';
       expect(css).toContain(`Custom fonts required: "${alias}"`);
       expect(css).toContain('/storage/fonts/');

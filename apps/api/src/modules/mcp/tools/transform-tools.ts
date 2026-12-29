@@ -13,8 +13,9 @@ export function registerTransformTools(server: McpServer, getUserId: () => strin
       dx: z.number().describe('Horizontal offset in pixels'),
       dy: z.number().describe('Vertical offset in pixels'),
     },
-    async ({ draftId, shapeIds, dx, dy }) => {
+    async ({ draftId, pageId, shapeIds, dx, dy }) => {
       const result = await sendToolRpc(draftId as string, getUserId(), 'nudge_shapes', {
+        pageId,
         shapeIds,
         dx,
         dy,
@@ -31,8 +32,9 @@ export function registerTransformTools(server: McpServer, getUserId: () => strin
       ...draftAndShapes,
       axis: z.enum(['horizontal', 'vertical']).describe('Flip axis'),
     },
-    async ({ draftId, shapeIds, axis }) => {
+    async ({ draftId, pageId, shapeIds, axis }) => {
       const result = await sendToolRpc(draftId as string, getUserId(), 'flip_shapes', {
+        pageId,
         shapeIds,
         axis,
       });
@@ -50,8 +52,9 @@ export function registerTransformTools(server: McpServer, getUserId: () => strin
         .enum(['forward', 'backward', 'to-front', 'to-back'])
         .describe('Stack movement direction'),
     },
-    async ({ draftId, shapeIds, direction }) => {
+    async ({ draftId, pageId, shapeIds, direction }) => {
       const result = await sendToolRpc(draftId as string, getUserId(), 'move_in_stack', {
+        pageId,
         shapeIds,
         direction,
       });
@@ -70,8 +73,9 @@ export function registerTransformTools(server: McpServer, getUserId: () => strin
         .enum(['inside', 'before', 'after'])
         .describe('Where to place relative to target'),
     },
-    async ({ draftId, shapeIds, targetId, placement }) => {
+    async ({ draftId, pageId, shapeIds, targetId, placement }) => {
       const result = await sendToolRpc(draftId as string, getUserId(), 'move_by_drop', {
+        pageId,
         shapeIds,
         targetId,
         placement,
@@ -90,8 +94,9 @@ export function registerTransformTools(server: McpServer, getUserId: () => strin
         .enum(['union', 'subtract', 'intersect', 'exclude'])
         .describe('Boolean operation type'),
     },
-    async ({ draftId, shapeIds, operation }) => {
+    async ({ draftId, pageId, shapeIds, operation }) => {
       const result = await sendToolRpc(draftId as string, getUserId(), 'boolean_operation', {
+        pageId,
         shapeIds,
         operation,
       });

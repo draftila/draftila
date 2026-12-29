@@ -1,10 +1,11 @@
-import type * as Y from 'yjs';
 import type { Shape } from '@draftila/shared';
 import { getResolvedShapes, exportToPng } from '@draftila/engine';
 import {
   type RpcHandler,
   createRpcHandlers,
   collectShapesWithDescendants,
+  onPage,
+  requireShapes,
 } from '@draftila/engine/rpc-handlers';
 
 async function blobToBase64(blob: Blob): Promise<string> {
@@ -17,9 +18,10 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
-const exportPngHandler: RpcHandler = async (ydoc: Y.Doc, args) => {
-  const allShapes = getResolvedShapes(ydoc);
+const exportPngHandler = onPage(async (page, args) => {
   const ids = args['shapeIds'] as string[] | undefined;
+  requireShapes(page, ids ?? []);
+  const allShapes = getResolvedShapes(page);
   const shapes = ids && ids.length > 0 ? collectShapesWithDescendants(allShapes, ids) : allShapes;
 
   if (shapes.length === 0) return { error: 'No shapes to export' };
@@ -29,7 +31,7 @@ const exportPngHandler: RpcHandler = async (ydoc: Y.Doc, args) => {
   const blob = await exportToPng(shapes, scale, backgroundColor);
   const base64 = await blobToBase64(blob);
   return { base64, mimeType: 'image/png' };
-};
+});
 
 const handlers = createRpcHandlers({ export_png: exportPngHandler });
 

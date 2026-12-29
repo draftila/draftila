@@ -1,5 +1,6 @@
 import type * as Y from 'yjs';
 import type { Shape } from '@draftila/shared';
+import { getSceneDoc, type SceneTarget } from '../pages';
 import {
   type BooleanOperation,
   computePathBoolean,
@@ -19,13 +20,13 @@ export function canApplyBooleanOperation(ydoc: Y.Doc, ids: string[]): boolean {
 }
 
 export function applyBooleanOperation(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   ids: string[],
   operation: BooleanOperation,
 ): string | null {
   if (ids.length < 2) return null;
 
-  const shapeMap = getShapeSnapshotMap(ydoc);
+  const shapeMap = getShapeSnapshotMap(scene);
   const selectedShapes = ids
     .map((id) => shapeMap.get(id))
     .filter((shape): shape is Shape => Boolean(shape));
@@ -48,8 +49,8 @@ export function applyBooleanOperation(
 
   let newShapeId: string | null = null;
 
-  ydoc.transact(() => {
-    newShapeId = addShape(ydoc, 'path', {
+  getSceneDoc(scene).transact(() => {
+    newShapeId = addShape(scene, 'path', {
       name: operation,
       parentId: sharedParentId,
       x: result.bounds.x,
@@ -66,7 +67,7 @@ export function applyBooleanOperation(
       blendMode: styleSource['blendMode'],
     } as Partial<Shape>);
 
-    deleteShapes(ydoc, ids);
+    deleteShapes(scene, ids);
   });
 
   return newShapeId;

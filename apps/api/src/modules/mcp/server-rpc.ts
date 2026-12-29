@@ -1,8 +1,10 @@
 import './dom-shim';
 
-import type * as Y from 'yjs';
 import type { FontFamilyDto, Shape, TextShape } from '@draftila/shared';
 import {
+  type PageScope,
+  ensureFirstPage,
+  getPageScope,
   getResolvedShapes,
   getShape,
   Canvas2DRenderer,
@@ -17,8 +19,12 @@ import {
   setImageLoader,
   toNameKey,
 } from '@draftila/engine';
-import type { RpcHandler } from '@draftila/engine/rpc-handlers';
-import { createRpcHandlers, collectShapesWithDescendants } from '@draftila/engine/rpc-handlers';
+import {
+  createRpcHandlers,
+  collectShapesWithDescendants,
+  onPage,
+  requireShapes,
+} from '@draftila/engine/rpc-handlers';
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
 import type { FontKey } from '@napi-rs/canvas';
 import { existsSync, mkdirSync, writeFileSync, readdirSync } from 'fs';
@@ -345,14 +351,15 @@ function collectFontRequestsFromArgs(args: Record<string, unknown>): Map<string,
 }
 
 function collectUpdateFontRequests(
-  ydoc: Y.Doc,
+  page: PageScope | null,
   tool: string,
   args: Record<string, unknown>,
 ): Map<string, Set<number>> {
+  if (!page) return new Map();
   const updatedTextShapes: Shape[] = [];
   const collect = (shapeId: unknown, props: unknown) => {
     if (typeof shapeId !== 'string') return;
-    const shape = getShape(ydoc, shapeId);
+    const shape = getShape(page, shapeId);
     if (!shape || shape.type !== 'text') return;
     const patch = props && typeof props === 'object' ? (props as Record<string, unknown>) : {};
     updatedTextShapes.push({ ...shape, ...patch } as Shape);
@@ -486,9 +493,10 @@ async function serverExportToPng(
   return { base64: Buffer.from(buffer).toString('base64'), mimeType: 'image/png' };
 }
 
-const exportPngHandler: RpcHandler = async (ydoc: Y.Doc, args) => {
-  const allShapes = getResolvedShapes(ydoc);
+const exportPngHandler = onPage(async (page, args) => {
   const ids = args['shapeIds'] as string[] | undefined;
+  requireShapes(page, ids ?? []);
+  const allShapes = getResolvedShapes(page);
   const shapes = ids && ids.length > 0 ? collectShapesWithDescendants(allShapes, ids) : allShapes;
   if (shapes.length === 0) return { error: 'No shapes to export' };
   const scale = (args['scale'] as number | undefined) ?? 1;
@@ -503,7 +511,7 @@ const exportPngHandler: RpcHandler = async (ydoc: Y.Doc, args) => {
       : undefined;
   const padding = (args['padding'] as number | undefined) ?? 0;
   return serverExportToPng(shapes, scale, backgroundColor, region, padding);
-};
+});
 
 const handlers = createRpcHandlers({ export_png: exportPngHandler });
 
@@ -545,13 +553,14 @@ async function serverRpcHandler(
 ): Promise<unknown> {
   await hydrateCustomFontRegistry();
   const room = await collaborationService.getOrCreateRoom(draftId);
+  ensureFirstPage(room.ydoc);
   const handler = handlers[tool];
   if (!handler) throw new Error(`Unknown tool: ${tool}`);
   roomLastAccess.set(draftId, Date.now());
   if (TEXT_MEASURE_TOOLS.has(tool)) {
     const requests =
       tool === 'update_shape' || tool === 'batch_update_shapes'
-        ? collectUpdateFontRequests(room.ydoc, tool, args)
+        ? collectUpdateFontRequests(getPageScope(room.ydoc, args['pageId'] as string), tool, args)
         : collectFontRequestsFromArgs(args);
     if (requests.size > 0) await ensureFontVariantsRegistered(requests);
   }

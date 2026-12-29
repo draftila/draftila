@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import type { Shape } from '@draftila/shared';
+import { getSceneDoc, type SceneTarget } from './pages';
 import { getShape, addShape } from './scene-graph';
 
 export interface ComponentDefinition {
@@ -23,12 +24,12 @@ export function getComponentInstancesMap(ydoc: Y.Doc): ComponentInstanceMap {
   return ydoc.getMap('componentInstances') as ComponentInstanceMap;
 }
 
-export function createComponent(ydoc: Y.Doc, shapeIds: string[], name: string): string {
-  const components = getComponentsMap(ydoc);
+export function createComponent(scene: SceneTarget, shapeIds: string[], name: string): string {
+  const components = getComponentsMap(getSceneDoc(scene));
   const shapes: Shape[] = [];
 
   for (const id of shapeIds) {
-    const shape = getShape(ydoc, id);
+    const shape = getShape(scene, id);
     if (shape) shapes.push(shape);
   }
 
@@ -37,7 +38,7 @@ export function createComponent(ydoc: Y.Doc, shapeIds: string[], name: string): 
   const componentId = `comp_${crypto.randomUUID().slice(0, 8)}`;
   const componentData = new Y.Map<unknown>();
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     componentData.set('id', componentId);
     componentData.set('name', name);
     componentData.set('shapes', JSON.stringify(shapes));
@@ -48,13 +49,13 @@ export function createComponent(ydoc: Y.Doc, shapeIds: string[], name: string): 
 }
 
 export function createInstance(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   componentId: string,
   x: number,
   y: number,
   parentId?: string | null,
 ): string[] {
-  const components = getComponentsMap(ydoc);
+  const components = getComponentsMap(getSceneDoc(scene));
   const componentData = components.get(componentId);
   if (!componentData) return [];
 
@@ -76,9 +77,9 @@ export function createInstance(
 
   const oldToNewIds = new Map<string, string>();
   const rootIds: string[] = [];
-  const instances = getComponentInstancesMap(ydoc);
+  const instances = getComponentInstancesMap(getSceneDoc(scene));
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     for (const shape of shapes) {
       const originalParentId = shape.parentId;
       const remappedParentId = originalParentId
@@ -87,7 +88,7 @@ export function createInstance(
       const isRoot = !originalParentId || !sourceById.has(originalParentId);
 
       const { id: _id, ...rest } = shape;
-      const newId = addShape(ydoc, shape.type, {
+      const newId = addShape(scene, shape.type, {
         ...rest,
         x: shape.x - minX + x,
         y: shape.y - minY + y,
