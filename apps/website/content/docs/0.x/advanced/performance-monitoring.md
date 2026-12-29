@@ -129,6 +129,8 @@ being drawn out of the document total, and p50/p95 timings for the hot paths:
 | `canvas.drawRatio`        | Share of animation frames that actually redrew           |
 | `canvas.frame`            | Total time for one render loop iteration                 |
 | `canvas.shapePass`        | Time spent drawing shapes within that frame              |
+| `canvas.selectionPass`    | Drawing hover, selection outlines, frame labels, handles |
+| `tool.pointerMove`        | Active tool handling one pointer move, including marquee |
 | `yjs.getResolvedShapes`   | Rebuilding the shape cache after a document change       |
 | `yjs.getLayerTree`        | Rebuilding the layer panel tree after a document change  |
 | `yjs.rebuildSpatialCache` | Rebuilding the hit-testing index after a document change |

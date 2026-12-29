@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import type * as Y from 'yjs';
 import type { Shape } from '@draftila/shared';
-import { getShape, observeShapes } from '@draftila/engine/scene-graph';
+import { observeShapes } from '@draftila/engine/scene-graph';
 import { observeVariables } from '@draftila/engine';
 import { useEditorStore } from '@/stores/editor-store';
+import { useSelectedShapes } from '../../hooks/use-selected-shapes';
 import { InspectTransform } from './inspect-transform';
 import { InspectAppearance } from './inspect-appearance';
 import { InspectFill } from './inspect-fill';
@@ -17,6 +19,8 @@ import { InspectCode } from './inspect-code';
 interface InspectPanelProps {
   ydoc: Y.Doc;
 }
+
+const INSPECT_ROW_HEIGHT = 45;
 
 const SHAPE_TYPE_LABELS: Record<string, string> = {
   rectangle: 'Rectangle',
@@ -41,24 +45,22 @@ function hasStrokes(shape: Shape): boolean {
 }
 
 export function InspectPanel({ ydoc }: InspectPanelProps) {
-  const selectedIds = useEditorStore((s) => s.selectedIds);
+  const activePageId = useEditorStore((s) => s.activePageId);
   const activeTab = useEditorStore((s) => s.inspectTab);
   const setActiveTab = useEditorStore((s) => s.setInspectTab);
   const [revision, setRevision] = useState(0);
+  const shapes = useSelectedShapes(ydoc, revision);
 
   useEffect(() => {
     const bump = () => setRevision((r) => r + 1);
     const unobserveShapes = observeShapes(ydoc, bump);
     const unobserveVariables = observeVariables(ydoc, bump);
+    bump();
     return () => {
       unobserveShapes();
       unobserveVariables();
     };
-  }, [ydoc]);
-
-  const shapes = selectedIds.map((id) => getShape(ydoc, id)).filter((s): s is Shape => s !== null);
-
-  void revision;
+  }, [ydoc, activePageId]);
 
   return (
     <div className="flex h-full flex-col">
@@ -118,16 +120,7 @@ function InspectListView({ shapes }: { shapes: Shape[] }) {
   }
 
   if (shapes.length > 1) {
-    return (
-      <div className="px-3 py-3">
-        <p className="text-xs font-medium">{shapes.length} layers selected</p>
-        <div className="mt-2">
-          {shapes.map((shape) => (
-            <SingleShapeInspect key={shape.id} shape={shape} />
-          ))}
-        </div>
-      </div>
-    );
+    return <MultiShapeInspect shapes={shapes} />;
   }
 
   const shape = shapes[0]!;
@@ -148,6 +141,40 @@ function InspectListView({ shapes }: { shapes: Shape[] }) {
       {hasStrokes(shape) && <InspectStroke shape={shape} />}
       <InspectEffects shape={shape} />
       <InspectConstraints shape={shape} />
+    </div>
+  );
+}
+
+function MultiShapeInspect({ shapes }: { shapes: Shape[] }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: shapes.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => INSPECT_ROW_HEIGHT,
+    overscan: 12,
+    getItemKey: (index) => shapes[index]?.id ?? index,
+  });
+
+  return (
+    <div ref={scrollRef} className="h-full overflow-auto px-3 py-3">
+      <p className="text-xs font-medium">{shapes.length} layers selected</p>
+      <div className="relative mt-2" style={{ height: `${virtualizer.getTotalSize()}px` }}>
+        {virtualizer.getVirtualItems().map((virtualRow) => {
+          const shape = shapes[virtualRow.index];
+          if (!shape) return null;
+          return (
+            <div
+              key={shape.id}
+              data-index={virtualRow.index}
+              ref={virtualizer.measureElement}
+              className="absolute left-0 top-0 w-full"
+              style={{ transform: `translateY(${virtualRow.start}px)` }}
+            >
+              <SingleShapeInspect shape={shape} />
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

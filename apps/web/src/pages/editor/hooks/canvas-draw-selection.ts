@@ -32,13 +32,14 @@ export function renderSelection(
   tc: TransformContext,
   isShapeVisible: (shape: Shape) => boolean,
   zoom: number,
+  visibleIds: ReadonlySet<string>,
 ): Shape[] {
   const selectedShapes: Shape[] = [];
   for (const id of selectedIds) {
     const shape = shapeMap.get(id);
     if (!shape || !isShapeVisible(shape)) continue;
     const displayShape = applyTransforms(shape, tc);
-    renderSelectionForShape(renderer, displayShape, zoom);
+    if (visibleIds.has(id)) renderSelectionForShape(renderer, displayShape, zoom);
     selectedShapes.push(displayShape);
   }
   return selectedShapes;
