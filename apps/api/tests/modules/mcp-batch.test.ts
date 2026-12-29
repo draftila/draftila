@@ -70,21 +70,26 @@ describe('mcp batch tools', () => {
     return JSON.parse(body.result?.content?.[0]?.text ?? '{}') as T;
   }
 
-  async function createDraft(): Promise<string> {
+  async function createDraft(): Promise<{ draftId: string; pageId: string }> {
     const draft = await draftsService.create({ name: 'Batch Draft', projectId });
     seededDrafts.push(draft.id);
-    return draft.id;
+    const { pages } = await callTool<{ pages: Array<{ id: string }> }>('list_pages', {
+      draftId: draft.id,
+    });
+    const pageId = pages[0]!.id;
+    return { draftId: draft.id, pageId };
   }
 
-  async function getShape(draftId: string, shapeId: string): Promise<CompactShape> {
-    return callTool<CompactShape>('get_shape', { draftId, shapeId });
+  async function getShape(draftId: string, pageId: string, shapeId: string): Promise<CompactShape> {
+    return callTool<CompactShape>('get_shape', { draftId, pageId, shapeId });
   }
 
   test('creates a nested tree via children and parents automatically', async () => {
-    const draftId = await createDraft();
+    const { draftId, pageId } = await createDraft();
 
     const result = await callTool<{ shapeIds: string[]; count: number }>('batch_create_shapes', {
       draftId,
+      pageId,
       shapes: [
         {
           type: 'frame',
@@ -126,39 +131,41 @@ describe('mcp batch tools', () => {
       string,
       string,
     ];
-    const rect = await getShape(draftId, rectId);
-    const innerFrame = await getShape(draftId, innerFrameId);
-    const innerRect = await getShape(draftId, innerRectId);
+    const rect = await getShape(draftId, pageId, rectId);
+    const innerFrame = await getShape(draftId, pageId, innerFrameId);
+    const innerRect = await getShape(draftId, pageId, innerRectId);
     expect(rect.parentId).toBe(frameId);
     expect(innerFrame.parentId).toBe(frameId);
     expect(innerRect.parentId).toBe(innerFrameId);
 
-    const frame = await getShape(draftId, frameId);
+    const frame = await getShape(draftId, pageId, frameId);
     expect(frame.height).toBe(40 + 20 + 8 + 32);
   });
 
   test('still resolves flat "$0" parent references', async () => {
-    const draftId = await createDraft();
+    const { draftId, pageId } = await createDraft();
 
     const result = await callTool<{ shapeIds: string[] }>('batch_create_shapes', {
       draftId,
+      pageId,
       shapes: [
         { type: 'frame', props: { x: 50, y: 50, width: 200, height: 200 } },
         { type: 'rectangle', props: { parentId: '$0', x: 10, y: 10, width: 30, height: 30 } },
       ],
     });
 
-    const child = await getShape(draftId, result.shapeIds[1]!);
+    const child = await getShape(draftId, pageId, result.shapeIds[1]!);
     expect(child.parentId).toBe(result.shapeIds[0]!);
     expect(child.x).toBe(10);
     expect(child.y).toBe(10);
   });
 
   test('rejects a forward "$N" reference with an error', async () => {
-    const draftId = await createDraft();
+    const { draftId, pageId } = await createDraft();
 
     const result = await callTool<{ error?: string }>('batch_create_shapes', {
       draftId,
+      pageId,
       shapes: [
         { type: 'rectangle', props: { parentId: '$1', width: 30, height: 30 } },
         { type: 'frame', props: { width: 200, height: 200 } },
@@ -169,10 +176,11 @@ describe('mcp batch tools', () => {
   });
 
   test('rejects batches above 200 total nodes', async () => {
-    const draftId = await createDraft();
+    const { draftId, pageId } = await createDraft();
 
     const result = await callTool<{ error?: string }>('batch_create_shapes', {
       draftId,
+      pageId,
       shapes: [
         {
           type: 'frame',
@@ -189,12 +197,13 @@ describe('mcp batch tools', () => {
   });
 
   test('reports unknown props as warnings without failing', async () => {
-    const draftId = await createDraft();
+    const { draftId, pageId } = await createDraft();
 
     const result = await callTool<{ shapeIds: string[]; warnings?: string[] }>(
       'batch_create_shapes',
       {
         draftId,
+        pageId,
         shapes: [
           { type: 'rectangle', props: { x: 0, y: 0, width: 50, height: 50, conerRadius: 8 } },
         ],
@@ -206,9 +215,10 @@ describe('mcp batch tools', () => {
   });
 
   test('batch_update_shapes reports per-item results', async () => {
-    const draftId = await createDraft();
+    const { draftId, pageId } = await createDraft();
     const created = await callTool<{ shapeIds: string[] }>('batch_create_shapes', {
       draftId,
+      pageId,
       shapes: [{ type: 'rectangle', props: { x: 0, y: 0, width: 50, height: 50 } }],
     });
     const shapeId = created.shapeIds[0]!;
@@ -218,6 +228,7 @@ describe('mcp batch tools', () => {
       results: Array<{ shapeId: string; ok: boolean; error?: string }>;
     }>('batch_update_shapes', {
       draftId,
+      pageId,
       updates: [
         { shapeId, props: { width: 80 } },
         { shapeId: 'missing-shape', props: { width: 80 } },
@@ -227,10 +238,14 @@ describe('mcp batch tools', () => {
     expect(result.ok).toBe(false);
     expect(result.results).toEqual([
       { shapeId, ok: true },
-      { shapeId: 'missing-shape', ok: false, error: 'Shape not found' },
+      {
+        shapeId: 'missing-shape',
+        ok: false,
+        error: `Shape "missing-shape" not found on page "${pageId}"`,
+      },
     ]);
 
-    const updated = await getShape(draftId, shapeId);
+    const updated = await getShape(draftId, pageId, shapeId);
     expect(updated.width).toBe(80);
   });
 });

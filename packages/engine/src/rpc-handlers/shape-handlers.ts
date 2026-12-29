@@ -1,6 +1,6 @@
 import type { Fill, FrameShape, Shape, ShapeType, TextShape } from '@draftila/shared';
 import { getShapeKnownKeys } from '@draftila/shared';
-import { getShape, getAllShapes, getChildShapes } from '../scene-graph';
+import { getAllShapes, getChildShapes } from '../scene-graph';
 import {
   opCreateShape,
   opBatchCreateShapes,
@@ -18,6 +18,11 @@ import {
   toRelativeShape,
   sanitizeColorVars,
   collectShapesWithDescendants,
+  onPage,
+  requireShapes,
+  describeMissingShapes,
+  optionalShapeId,
+  requireShape,
 } from './utils';
 
 const MAX_BATCH_CREATE_NODES = 200;
@@ -115,7 +120,7 @@ function applyIconOverrides(
 
 export function shapeHandlers(): Record<string, RpcHandler> {
   return {
-    create_shape(ydoc, args) {
+    create_shape: onPage((page, args) => {
       let rawProps = sanitizeColorVars({ ...((args['props'] ?? {}) as Record<string, unknown>) });
       const type = applyIconOverrides(
         args['type'] as ShapeType,
@@ -129,52 +134,53 @@ export function shapeHandlers(): Record<string, RpcHandler> {
       );
       if (type === 'text') rawProps = applyTextDefaults(rawProps);
       const warnings = unknownPropWarnings(type, rawProps);
-      const props = toAbsoluteProps(ydoc, rawProps);
+      requireShapes(page, optionalShapeId(rawProps['parentId']));
+      const props = toAbsoluteProps(page, rawProps);
       const idx = args['childIndex'] as number | undefined;
-      const id = opCreateShape(ydoc, type, props as Partial<Shape>, idx);
+      const id = opCreateShape(page, type, props as Partial<Shape>, idx);
       return withWarnings({ shapeId: id }, warnings);
-    },
+    }),
 
-    get_shape(ydoc, args) {
-      const shape = getShape(ydoc, args['shapeId'] as string);
-      if (!shape) return { error: 'Shape not found' };
-      return toRelativeShape(ydoc, shape);
-    },
+    get_shape: onPage((page, args) => {
+      return toRelativeShape(page, requireShape(page, args['shapeId'] as string));
+    }),
 
-    update_shape(ydoc, args) {
+    update_shape: onPage((page, args) => {
       const shapeId = args['shapeId'] as string;
       const rawProps = sanitizeColorVars(args['props'] as Record<string, unknown>);
-      const shape = getShape(ydoc, shapeId);
-      if (!shape) return { error: 'Shape not found' };
+      requireShapes(page, [shapeId, ...optionalShapeId(rawProps['parentId'])]);
+      const shape = requireShape(page, shapeId);
       const warnings = unknownPropWarnings(shape.type, rawProps);
       const props = (
         shape.parentId && (typeof rawProps['x'] === 'number' || typeof rawProps['y'] === 'number')
-          ? toAbsoluteProps(ydoc, { parentId: shape.parentId, ...rawProps })
+          ? toAbsoluteProps(page, { parentId: shape.parentId, ...rawProps })
           : rawProps
       ) as Partial<Shape>;
-      opUpdateShape(ydoc, shapeId, props);
+      opUpdateShape(page, shapeId, props);
       return withWarnings({ ok: true }, warnings);
-    },
+    }),
 
-    delete_shapes(ydoc, args) {
+    delete_shapes: onPage((page, args) => {
+      requireShapes(page, args['shapeIds'] as string[]);
       const shapeIds = args['shapeIds'] as string[];
-      opDeleteShapes(ydoc, shapeIds);
+      opDeleteShapes(page, shapeIds);
       return { deletedIds: shapeIds };
-    },
+    }),
 
-    list_shapes(ydoc, args) {
+    list_shapes: onPage((page, args) => {
+      requireShapes(page, optionalShapeId(args['parentId']));
       const parentId = args['parentId'] as string | undefined;
       const recursive = args['recursive'] as boolean | undefined;
       const compact = args['compact'] as boolean | undefined;
-      const shapes = parentId ? getChildShapes(ydoc, parentId) : getAllShapes(ydoc);
-      const relativeShapes = shapes.map((s) => toRelativeShape(ydoc, s));
+      const shapes = parentId ? getChildShapes(page, parentId) : getAllShapes(page);
+      const relativeShapes = shapes.map((s) => toRelativeShape(page, s));
 
       if (!recursive) {
         const out = compact ? relativeShapes.map(compactShape) : relativeShapes;
         return { shapes: out, count: out.length };
       }
 
-      const allShapes = getAllShapes(ydoc).map((s) => toRelativeShape(ydoc, s));
+      const allShapes = getAllShapes(page).map((s) => toRelativeShape(page, s));
       const byParent = new Map<string | null, Shape[]>();
       for (const s of allShapes) {
         const pid = s.parentId ?? null;
@@ -197,14 +203,16 @@ export function shapeHandlers(): Record<string, RpcHandler> {
 
       const roots = parentId ? buildTree(parentId) : buildTree(null);
       return { shapes: roots, count: roots.length };
-    },
+    }),
 
-    duplicate_shapes(ydoc, args) {
-      const map = opDuplicateShapesInPlace(ydoc, args['shapeIds'] as string[]);
+    duplicate_shapes: onPage((page, args) => {
+      requireShapes(page, args['shapeIds'] as string[]);
+      const map = opDuplicateShapesInPlace(page, args['shapeIds'] as string[]);
       return { idMap: Object.fromEntries(map) };
-    },
+    }),
 
-    find_shapes(ydoc, args) {
+    find_shapes: onPage((page, args) => {
+      requireShapes(page, optionalShapeId(args['parentId']));
       const query = args['query'] as string | undefined;
       const type = args['type'] as string | undefined;
       const text = args['text'] as string | undefined;
@@ -216,7 +224,7 @@ export function shapeHandlers(): Record<string, RpcHandler> {
         return { error: 'Provide at least one of query, type, or text' };
       }
 
-      const allShapes = getAllShapes(ydoc);
+      const allShapes = getAllShapes(page);
       const scope = parentId
         ? collectShapesWithDescendants(allShapes, [parentId]).filter(
             (shape) => shape.id !== parentId,
@@ -235,13 +243,13 @@ export function shapeHandlers(): Record<string, RpcHandler> {
         return true;
       });
 
-      const page = matches
+      const visible = matches
         .slice(offset, offset + limit)
-        .map((shape) => compactShape(toRelativeShape(ydoc, shape)));
-      return { matches: page, total: matches.length };
-    },
+        .map((shape) => compactShape(toRelativeShape(page, shape)));
+      return { matches: visible, total: matches.length };
+    }),
 
-    batch_create_shapes(ydoc, args) {
+    batch_create_shapes: onPage((page, args) => {
       const entries = args['shapes'] as BatchCreateEntry[];
       const flat: Array<{ entry: BatchCreateEntry; parentRef?: number }> = [];
       const flatten = (entry: BatchCreateEntry, parentRef?: number) => {
@@ -256,16 +264,16 @@ export function shapeHandlers(): Record<string, RpcHandler> {
       }
 
       const items: BatchCreateItem[] = [];
+      const parentIds: string[] = [];
       const warnings: string[] = [];
       for (const [index, { entry, parentRef }] of flat.entries()) {
         let props = sanitizeColorVars({ ...(entry.props ?? {}) });
         let resolvedParentRef = parentRef;
         const parentId = props['parentId'];
-        if (
-          resolvedParentRef === undefined &&
-          typeof parentId === 'string' &&
-          parentId.startsWith('$')
-        ) {
+        const isBatchRef = typeof parentId === 'string' && parentId.startsWith('$');
+        if (!isBatchRef) {
+          parentIds.push(...optionalShapeId(parentId));
+        } else if (resolvedParentRef === undefined) {
           const refIdx = Number.parseInt(parentId.slice(1), 10);
           if (!Number.isInteger(refIdx) || refIdx < 0 || refIdx >= index) {
             return {
@@ -281,7 +289,7 @@ export function shapeHandlers(): Record<string, RpcHandler> {
         for (const warning of unknownPropWarnings(type, props)) {
           warnings.push(`shape ${index}: ${warning}`);
         }
-        if (resolvedParentRef === undefined) props = toAbsoluteProps(ydoc, props);
+        if (resolvedParentRef === undefined) props = toAbsoluteProps(page, props);
 
         items.push({
           type,
@@ -291,11 +299,12 @@ export function shapeHandlers(): Record<string, RpcHandler> {
         });
       }
 
-      const ids = opBatchCreateShapes(ydoc, items);
+      requireShapes(page, parentIds);
+      const ids = opBatchCreateShapes(page, items);
       return withWarnings({ shapeIds: ids, count: ids.length }, warnings);
-    },
+    }),
 
-    batch_update_shapes(ydoc, args) {
+    batch_update_shapes: onPage((page, args) => {
       const updates = args['updates'] as Array<{
         shapeId: string;
         props: Record<string, unknown>;
@@ -305,27 +314,31 @@ export function shapeHandlers(): Record<string, RpcHandler> {
       const warnings: string[] = [];
 
       for (const update of updates) {
-        const shape = getShape(ydoc, update.shapeId);
-        if (!shape) {
-          results.push({ shapeId: update.shapeId, ok: false, error: 'Shape not found' });
+        const rawProps = sanitizeColorVars(update.props);
+        const error = describeMissingShapes(page, [
+          update.shapeId,
+          ...optionalShapeId(rawProps['parentId']),
+        ]);
+        if (error) {
+          results.push({ shapeId: update.shapeId, ok: false, error });
           continue;
         }
-        const rawProps = sanitizeColorVars(update.props);
+        const shape = requireShape(page, update.shapeId);
         for (const warning of unknownPropWarnings(shape.type, rawProps)) {
           warnings.push(`${update.shapeId}: ${warning}`);
         }
         const props =
           typeof rawProps['x'] === 'number' || typeof rawProps['y'] === 'number'
             ? shape.parentId
-              ? toAbsoluteProps(ydoc, { parentId: shape.parentId, ...rawProps })
+              ? toAbsoluteProps(page, { parentId: shape.parentId, ...rawProps })
               : rawProps
             : rawProps;
         valid.push({ shapeId: update.shapeId, props: props as Partial<Shape> });
         results.push({ shapeId: update.shapeId, ok: true });
       }
 
-      if (valid.length > 0) opBatchUpdateShapes(ydoc, valid);
+      if (valid.length > 0) opBatchUpdateShapes(page, valid);
       return withWarnings({ ok: results.every((result) => result.ok), results }, warnings);
-    },
+    }),
   };
 }

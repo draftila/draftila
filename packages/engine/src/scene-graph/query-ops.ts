@@ -1,5 +1,6 @@
 import type * as Y from 'yjs';
 import type { Shape } from '@draftila/shared';
+import type { SceneTarget } from '../pages';
 import {
   getShapeSnapshotMap,
   getZOrder,
@@ -47,14 +48,14 @@ export function getLayerTree(ydoc: Y.Doc): LayerTreeNode[] {
   return tree;
 }
 
-export function getTopLevelSelectedShapeIds(ydoc: Y.Doc, ids: string[]): string[] {
-  const shapeMap = getShapeSnapshotMap(ydoc);
+export function getTopLevelSelectedShapeIds(scene: SceneTarget, ids: string[]): string[] {
+  const shapeMap = getShapeSnapshotMap(scene);
   return getTopLevelIds(ids, shapeMap);
 }
 
-export function getExpandedShapeIds(ydoc: Y.Doc, ids: string[]): string[] {
-  const shapeMap = getShapeSnapshotMap(ydoc);
-  const orderedIds = getOrderedIds(shapeMap, getZOrder(ydoc).toArray());
+export function getExpandedShapeIds(scene: SceneTarget, ids: string[]): string[] {
+  const shapeMap = getShapeSnapshotMap(scene);
+  const orderedIds = getOrderedIds(shapeMap, getZOrder(scene).toArray());
   const childrenByParent = buildChildrenByParent(shapeMap, orderedIds);
   const topLevelIds = getTopLevelIds(ids, shapeMap);
 

@@ -77,19 +77,25 @@ describe('mcp text measurement', () => {
     return JSON.parse(body.result?.content?.[0]?.text ?? '{}') as T;
   }
 
-  async function createDraft(): Promise<string> {
+  async function createDraft(): Promise<{ draftId: string; pageId: string }> {
     const draft = await draftsService.create({ name: 'Measure Draft', projectId });
     seededDrafts.push(draft.id);
-    return draft.id;
+    const { pages } = await callTool<{ pages: Array<{ id: string }> }>('list_pages', {
+      draftId: draft.id,
+    });
+    const pageId = pages[0]!.id;
+    return { draftId: draft.id, pageId };
   }
 
   async function createTextShape(
     draftId: string,
+    pageId: string,
     content: string,
     props: Record<string, unknown> = {},
   ): Promise<{ id: string; width: number; height: number }> {
     const { shapeId } = await callTool<{ shapeId: string }>('create_shape', {
       draftId,
+      pageId,
       type: 'text',
       props: {
         x: 0,
@@ -102,44 +108,48 @@ describe('mcp text measurement', () => {
     });
     const shape = await callTool<{ id: string; width: number; height: number }>('get_shape', {
       draftId,
+      pageId,
       shapeId,
     });
     return shape;
   }
 
   test('create_shape measures text width instead of the 200px fallback', async () => {
-    const draftId = await createDraft();
+    const { draftId, pageId } = await createDraft();
 
-    const short = await createTextShape(draftId, 'MMMM');
+    const short = await createTextShape(draftId, pageId, 'MMMM');
     expect(short.width).not.toBe(200);
     expect(short.width).toBeGreaterThan(40);
     expect(short.height).toBeGreaterThanOrEqual(48);
 
-    const long = await createTextShape(draftId, 'MMMMMMMM');
+    const long = await createTextShape(draftId, pageId, 'MMMMMMMM');
     expect(long.width).toBeGreaterThan(short.width * 1.5);
   });
 
   test('update_shape re-measures when content changes', async () => {
-    const draftId = await createDraft();
-    const shape = await createTextShape(draftId, 'MM');
+    const { draftId, pageId } = await createDraft();
+    const shape = await createTextShape(draftId, pageId, 'MM');
 
     await callTool('update_shape', {
       draftId,
+      pageId,
       shapeId: shape.id,
       props: { content: 'MMMMMMMMMM' },
     });
     const updated = await callTool<{ width: number }>('get_shape', {
       draftId,
+      pageId,
       shapeId: shape.id,
     });
     expect(updated.width).toBeGreaterThan(shape.width * 2);
   });
 
   test('hug-sized auto-layout frame adopts the measured text size', async () => {
-    const draftId = await createDraft();
+    const { draftId, pageId } = await createDraft();
 
     const { shapeId: frameId } = await callTool<{ shapeId: string }>('create_shape', {
       draftId,
+      pageId,
       type: 'frame',
       props: {
         x: 0,
@@ -152,10 +162,11 @@ describe('mcp text measurement', () => {
       },
     });
 
-    const text = await createTextShape(draftId, 'MMMM', { parentId: frameId });
+    const text = await createTextShape(draftId, pageId, 'MMMM', { parentId: frameId });
 
     const frame = await callTool<{ width: number; height: number }>('get_shape', {
       draftId,
+      pageId,
       shapeId: frameId,
     });
     expect(frame.width).toBeCloseTo(text.width, 0);

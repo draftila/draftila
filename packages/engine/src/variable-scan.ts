@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import type { Fill, Gradient, Shape, TextSegment } from '@draftila/shared';
+import { getSceneDoc, type SceneTarget } from './pages';
 import { ymapToObject, valueToYjs } from './scene-graph/yjs-utils';
 import { getShapesMap } from './scene-graph/hierarchy';
 import {
@@ -14,15 +15,15 @@ type ColorArrayKey = 'fills' | 'strokes' | 'shadows' | 'guides' | 'segments';
 
 type ShapePatch = Partial<Record<ColorArrayKey, unknown>>;
 
-type ShapeVisitor = (shape: Shape) => ShapePatch | null;
+type ShapeVisitor = (shape: Shape, pageId: string | null) => ShapePatch | null;
 
 export function forEachShapeAcrossPages(ydoc: Y.Doc, visit: ShapeVisitor): number {
   let changed = 0;
 
-  const visitShapesMap = (shapes: Y.Map<Y.Map<unknown>>) => {
+  const visitShapesMap = (shapes: Y.Map<Y.Map<unknown>>, pageId: string | null) => {
     shapes.forEach((shapeData) => {
       const shape = ymapToObject(shapeData) as Shape;
-      const patch = visit(shape);
+      const patch = visit(shape, pageId);
       if (!patch) return;
       for (const [key, value] of Object.entries(patch)) {
         if (value !== undefined) shapeData.set(key, valueToYjs(key, value));
@@ -32,12 +33,12 @@ export function forEachShapeAcrossPages(ydoc: Y.Doc, visit: ShapeVisitor): numbe
   };
 
   const pages = ydoc.getMap('pages') as Y.Map<Y.Map<unknown>>;
-  pages.forEach((page) => {
+  pages.forEach((page, pageId) => {
     const shapes = page.get('shapes') as Y.Map<Y.Map<unknown>> | undefined;
-    if (shapes) visitShapesMap(shapes);
+    if (shapes) visitShapesMap(shapes, pageId);
   });
 
-  visitShapesMap(ydoc.getMap('shapes') as Y.Map<Y.Map<unknown>>);
+  visitShapesMap(ydoc.getMap('shapes') as Y.Map<Y.Map<unknown>>, null);
 
   const components = ydoc.getMap('components') as Y.Map<Y.Map<unknown>>;
   components.forEach((component) => {
@@ -52,7 +53,7 @@ export function forEachShapeAcrossPages(ydoc: Y.Doc, visit: ShapeVisitor): numbe
     if (!Array.isArray(parsed)) return;
     let componentChanged = false;
     const next = parsed.map((shape) => {
-      const patch = visit(shape);
+      const patch = visit(shape, null);
       if (!patch) return shape;
       componentChanged = true;
       changed++;
@@ -211,13 +212,16 @@ export interface BindResult {
 }
 
 function getItemMap(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   shapeId: string,
   target: BindTarget,
   index: number,
 ): { item: Y.Map<unknown> } | { error: string } {
-  const shapeData = getShapesMap(ydoc).get(shapeId);
-  if (!shapeData) return { error: `Shape "${shapeId}" not found on the active page` };
+  const shapeData = getShapesMap(scene).get(shapeId);
+  if (!shapeData) {
+    const location = 'pageId' in scene ? `page "${scene.pageId}"` : 'the active page';
+    return { error: `Shape "${shapeId}" not found on ${location}` };
+  }
 
   const key = TARGET_KEYS[target];
   const arr = shapeData.get(key) as Y.Array<Y.Map<unknown>> | undefined;
@@ -242,22 +246,22 @@ function getItemMap(
  * never addressed. A single-key write merges cleanly instead.
  */
 export function bindShapeColorVar(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   shapeId: string,
   target: BindTarget,
   index: number,
   variableId: string,
 ): BindResult {
-  const variable = getVariable(ydoc, variableId);
+  const variable = getVariable(getSceneDoc(scene), variableId);
   if (!variable) {
-    const available = getVariablesSummary(ydoc);
+    const available = getVariablesSummary(getSceneDoc(scene));
     return {
       ok: false,
       error: `No global with id "${variableId}". Available: ${available || '(none)'}`,
     };
   }
 
-  const found = getItemMap(ydoc, shapeId, target, index);
+  const found = getItemMap(scene, shapeId, target, index);
   if ('error' in found) return { ok: false, error: found.error };
   const { item } = found;
 
@@ -276,12 +280,12 @@ export function bindShapeColorVar(
     }
   }
 
-  ydoc.transact(() => item.set('colorVar', variableId));
+  getSceneDoc(scene).transact(() => item.set('colorVar', variableId));
 
   const literal = item.get('color') as string | undefined;
   return {
     ok: true,
-    resolvedColor: resolveColorRef(literal, variableId, buildVariableTable(ydoc)),
+    resolvedColor: resolveColorRef(literal, variableId, buildVariableTable(getSceneDoc(scene))),
   };
 }
 
@@ -290,12 +294,12 @@ export function bindShapeColorVar(
  * editor's Detach, so the shape does not change colour.
  */
 export function unbindShapeColorVar(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   shapeId: string,
   target: BindTarget,
   index: number,
 ): BindResult {
-  const found = getItemMap(ydoc, shapeId, target, index);
+  const found = getItemMap(scene, shapeId, target, index);
   if ('error' in found) return { ok: false, error: found.error };
   const { item } = found;
 
@@ -303,9 +307,9 @@ export function unbindShapeColorVar(
   if (!variableId) return { ok: true, resolvedColor: item.get('color') as string | undefined };
 
   const literal = item.get('color') as string | undefined;
-  const resolved = resolveColorRef(literal, variableId, buildVariableTable(ydoc));
+  const resolved = resolveColorRef(literal, variableId, buildVariableTable(getSceneDoc(scene)));
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     // A fill may legally carry only a colorVar. Dropping the binding without a
     // literal would leave it with neither, which renders nothing — so fall back
     // to the schema default rather than producing an unpaintable fill.
@@ -323,6 +327,12 @@ function getVariablesSummary(ydoc: Y.Doc): string {
   return parts.join(', ');
 }
 
+export interface VariableUsage {
+  shapeIds: string[];
+  shapes: Array<{ pageId: string; shapeIds: string[] }>;
+  pageIds: string[];
+}
+
 /**
  * Every variable's usage in one walk, with the shape ids that reference it.
  *
@@ -332,22 +342,28 @@ function getVariablesSummary(ydoc: Y.Doc): string {
  * id set would not. Redefining one over the other would silently change the
  * number the Globals panel shows.
  */
-export function collectVariableUsage(
-  ydoc: Y.Doc,
-): Map<string, { shapeIds: string[]; pageIds: string[] }> {
-  const usage = new Map<string, { shapeIds: Set<string>; pageIds: Set<string> }>();
+export function collectVariableUsage(ydoc: Y.Doc): Map<string, VariableUsage> {
+  const usage = new Map<
+    string,
+    { shapeIds: Set<string>; shapesByPage: Map<string, string[]>; pageIds: Set<string> }
+  >();
   const entry = (id: string) => {
     let e = usage.get(id);
     if (!e) {
-      e = { shapeIds: new Set(), pageIds: new Set() };
+      e = { shapeIds: new Set(), shapesByPage: new Map(), pageIds: new Set() };
       usage.set(id, e);
     }
     return e;
   };
 
-  forEachShapeAcrossPages(ydoc, (shape) => {
+  forEachShapeAcrossPages(ydoc, (shape, pageId) => {
     for (const variableId of collectShapeVariableRefs(shape)) {
-      entry(variableId).shapeIds.add(shape.id);
+      const { shapeIds, shapesByPage } = entry(variableId);
+      shapeIds.add(shape.id);
+      if (pageId === null) continue;
+      const onPage = shapesByPage.get(pageId);
+      if (onPage) onPage.push(shape.id);
+      else shapesByPage.set(pageId, [shape.id]);
     }
     return null;
   });
@@ -359,6 +375,13 @@ export function collectVariableUsage(
   });
 
   return new Map(
-    [...usage].map(([id, e]) => [id, { shapeIds: [...e.shapeIds], pageIds: [...e.pageIds] }]),
+    [...usage].map(([id, e]) => [
+      id,
+      {
+        shapeIds: [...e.shapeIds],
+        shapes: [...e.shapesByPage].map(([pageId, shapeIds]) => ({ pageId, shapeIds })),
+        pageIds: [...e.pageIds],
+      },
+    ]),
   );
 }

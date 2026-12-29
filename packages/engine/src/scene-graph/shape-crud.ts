@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import type { Shape, ShapeType } from '@draftila/shared';
-import { initPages } from '../pages';
+import { getSceneDoc, initPages, type SceneTarget } from '../pages';
 import { DEFAULT_CONSTRAINTS, applyConstraints } from '../constraints';
 import { applyTextAutoResize } from '../text-measure';
 import { valueToYjs, ymapToObject } from './yjs-utils';
@@ -33,24 +33,24 @@ export function initDocument(ydoc: Y.Doc) {
   initPages(ydoc);
 }
 
-export function getShape(ydoc: Y.Doc, id: string): Shape | null {
-  const shapes = getShapesMap(ydoc);
+export function getShape(scene: SceneTarget, id: string): Shape | null {
+  const shapes = getShapesMap(scene);
   const shapeData = shapes.get(id);
   if (!shapeData) return null;
   return ymapToObject(shapeData) as Shape;
 }
 
-export function getAllShapes(ydoc: Y.Doc): Shape[] {
-  const shapeMap = getShapeSnapshotMap(ydoc);
-  const zOrderIds = getZOrder(ydoc).toArray();
+export function getAllShapes(scene: SceneTarget): Shape[] {
+  const shapeMap = getShapeSnapshotMap(scene);
+  const zOrderIds = getZOrder(scene).toArray();
   const orderedIds = getOrderedIds(shapeMap, zOrderIds);
   const childrenByParent = buildChildrenByParent(shapeMap, orderedIds);
   return flattenHierarchy(shapeMap, childrenByParent);
 }
 
-export function getChildShapes(ydoc: Y.Doc, parentId: string): Shape[] {
-  const shapeMap = getShapeSnapshotMap(ydoc);
-  const zOrderIds = getZOrder(ydoc).toArray();
+export function getChildShapes(scene: SceneTarget, parentId: string): Shape[] {
+  const shapeMap = getShapeSnapshotMap(scene);
+  const zOrderIds = getZOrder(scene).toArray();
   const orderedIds = getOrderedIds(shapeMap, zOrderIds);
 
   const children: Shape[] = [];
@@ -68,19 +68,19 @@ export function getShapeCount(ydoc: Y.Doc): number {
 }
 
 export function addShape(
-  ydoc: Y.Doc,
+  scene: SceneTarget,
   type: ShapeType,
   props: Partial<Shape> = {},
   childIndex?: number,
 ): string {
   const id = generateId();
-  const shapes = getShapesMap(ydoc);
-  const zOrder = getZOrder(ydoc);
+  const shapes = getShapesMap(scene);
+  const zOrder = getZOrder(scene);
   const typeDefaults = SHAPE_DEFAULTS[type] ?? {};
 
   const shapeData = new Y.Map<unknown>();
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     const merged: Record<string, unknown> = {
       ...BASE_DEFAULTS,
       ...typeDefaults,
@@ -103,7 +103,7 @@ export function addShape(
 
     const parentId = props.parentId ?? null;
     if (parentId) {
-      const shapeMap = getParentIdMap(ydoc);
+      const shapeMap = getParentIdMap(scene);
       const orderedIds = getOrderedIds(shapeMap, zOrder.toArray()).filter((entry) => entry !== id);
       const childrenByParent = buildChildrenByParent(shapeMap, orderedIds);
       const indexById = new Map<string, number>();
@@ -158,13 +158,13 @@ export function addShape(
   return id;
 }
 
-export function updateShape(ydoc: Y.Doc, id: string, props: Partial<Shape>) {
-  const shapes = getShapesMap(ydoc);
+export function updateShape(scene: SceneTarget, id: string, props: Partial<Shape>) {
+  const shapes = getShapesMap(scene);
   const shapeData = shapes.get(id);
   if (!shapeData) return;
   const beforeShape = ymapToObject(shapeData) as Shape;
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     for (const [key, value] of Object.entries(props)) {
       if (key === 'id' || key === 'type') continue;
       shapeData.set(key, valueToYjs(key, value));
@@ -203,13 +203,13 @@ export function updateShape(ydoc: Y.Doc, id: string, props: Partial<Shape>) {
     ];
     const hasTextChange = Object.keys(props).some((k) => textKeys.includes(k));
     if (hasTextChange) {
-      const updatedText = getShape(ydoc, id);
+      const updatedText = getShape(scene, id);
       if (updatedText) {
         const autoResizePatch = applyTextAutoResize(updatedText);
         if (autoResizePatch) {
           const textData = shapes.get(id);
           if (textData) {
-            ydoc.transact(() => {
+            getSceneDoc(scene).transact(() => {
               for (const [key, value] of Object.entries(autoResizePatch)) {
                 textData.set(key, valueToYjs(key, value));
               }
@@ -231,10 +231,10 @@ export function updateShape(ydoc: Y.Doc, id: string, props: Partial<Shape>) {
   const layoutMode = (beforeShape as Shape & { layoutMode?: string }).layoutMode ?? 'none';
   if (layoutMode !== 'none') return;
 
-  const afterShape = getShape(ydoc, id);
+  const afterShape = getShape(scene, id);
   if (!afterShape || afterShape.type !== 'frame') return;
 
-  const children = getChildShapes(ydoc, id);
+  const children = getChildShapes(scene, id);
   for (const child of children) {
     const withConstraints = child as Shape & {
       constraintHorizontal?: 'left' | 'right' | 'left-right' | 'center' | 'scale';
@@ -259,7 +259,7 @@ export function updateShape(ydoc: Y.Doc, id: string, props: Partial<Shape>) {
       originalRelative,
     );
 
-    updateShape(ydoc, child.id, {
+    updateShape(scene, child.id, {
       x: afterShape.x + constrained.x,
       y: afterShape.y + constrained.y,
       width: constrained.width,
@@ -272,10 +272,10 @@ export function deleteShape(ydoc: Y.Doc, id: string) {
   deleteShapes(ydoc, [id]);
 }
 
-export function deleteShapes(ydoc: Y.Doc, ids: string[]) {
-  const shapes = getShapesMap(ydoc);
-  const zOrder = getZOrder(ydoc);
-  const shapeMap = getShapeSnapshotMap(ydoc);
+export function deleteShapes(scene: SceneTarget, ids: string[]) {
+  const shapes = getShapesMap(scene);
+  const zOrder = getZOrder(scene);
+  const shapeMap = getShapeSnapshotMap(scene);
   const orderedIds = getOrderedIds(shapeMap, zOrder.toArray());
   const childrenByParent = buildChildrenByParent(shapeMap, orderedIds);
   const topLevelIds = getTopLevelIds(ids, shapeMap);
@@ -291,7 +291,7 @@ export function deleteShapes(ydoc: Y.Doc, ids: string[]) {
 
   if (idSet.size === 0) return;
 
-  ydoc.transact(() => {
+  getSceneDoc(scene).transact(() => {
     for (const id of idSet) {
       shapes.delete(id);
     }

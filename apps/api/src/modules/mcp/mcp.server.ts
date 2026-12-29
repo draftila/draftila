@@ -17,12 +17,14 @@ const INSTRUCTIONS = `Draftila is a collaborative design tool. Tools execute on 
 ## Before you start
 
 - Every tool except list_drafts and list_fonts needs a draftId. Get it from list_drafts.
-- Shape tools only see the ACTIVE page. list_pages shows which page that is; set_active_page switches. If list_shapes comes back empty, you are usually on the wrong page.
+- Every tool that reads or writes a page's content, or manages an existing page, also needs a pageId. Get it from list_pages or add_page. The tools that work on the whole draft take only a draftId: list_pages, add_page, list_components, remove_component, list_variables, set_variable, delete_variable and list_icons.
+- Nothing is remembered between calls: send the draftId and pageId every time. Shape IDs are valid only with the pageId of the page they are on; using one with another page returns a "not found on page" error.
+- When several agents work in parallel, give each one its own page.
 - The endpoint is rate limited to 60 requests per minute — build with the bulk tools (import_html, batch_create_shapes) rather than long chains of single-shape calls.
 
 ## Recommended workflow
 
-1. list_drafts, then list_pages.
+1. list_drafts, then list_pages to choose a pageId (or add_page for a new one).
 2. list_shapes with compact: true to see what already exists, and follow its conventions instead of inventing parallel ones. Use find_shapes to locate specific shapes by name, type, or text without dumping the page.
 3. list_variables for the draft's globals (its colour tokens), and list_fonts if you need a non-default typeface.
 4. Define any missing globals with set_variable BEFORE you start painting, then bind as you go with colorVar. Retrofitting bindings afterwards costs an extra call per shape.

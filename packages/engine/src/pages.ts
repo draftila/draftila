@@ -20,6 +20,13 @@ export interface PageData {
   backgroundColor: string;
 }
 
+export interface PageScope {
+  readonly ydoc: Y.Doc;
+  readonly pageId: string;
+}
+
+export type SceneTarget = Y.Doc | PageScope;
+
 type PagesMap = Y.Map<Y.Map<unknown>>;
 
 const activePageByDoc = new WeakMap<Y.Doc, string>();
@@ -30,6 +37,14 @@ function getPagesMap(ydoc: Y.Doc): PagesMap {
 
 function getPageOrder(ydoc: Y.Doc): Y.Array<string> {
   return ydoc.getArray<string>('pageOrder');
+}
+
+export function getSceneDoc(scene: SceneTarget): Y.Doc {
+  return 'pageId' in scene ? scene.ydoc : scene;
+}
+
+export function getPageScope(ydoc: Y.Doc, pageId: string): PageScope | null {
+  return getPagesMap(ydoc).has(pageId) ? { ydoc, pageId } : null;
 }
 
 function cloneYValue(value: unknown): unknown {
@@ -60,6 +75,38 @@ function createPage(id: string, name: string): Y.Map<unknown> {
   page.set('shapes', new Y.Map<unknown>());
   page.set('zOrder', new Y.Array<string>());
   return page;
+}
+
+function getOrCreateShapesMap(page: Y.Map<unknown>): Y.Map<Y.Map<unknown>> {
+  let shapes = page.get('shapes') as Y.Map<Y.Map<unknown>> | undefined;
+  if (!shapes) {
+    shapes = new Y.Map<Y.Map<unknown>>();
+    page.set('shapes', shapes);
+  }
+  return shapes;
+}
+
+function getOrCreateZOrder(page: Y.Map<unknown>): Y.Array<string> {
+  let zOrder = page.get('zOrder') as Y.Array<string> | undefined;
+  if (!zOrder) {
+    zOrder = new Y.Array<string>();
+    page.set('zOrder', zOrder);
+  }
+  return zOrder;
+}
+
+function getScopedPage({ ydoc, pageId }: PageScope): Y.Map<unknown> {
+  const page = getPagesMap(ydoc).get(pageId);
+  if (!page) throw new Error(`Page "${pageId}" no longer exists`);
+  return page;
+}
+
+export function getPageShapesMap(scope: PageScope): Y.Map<Y.Map<unknown>> {
+  return getOrCreateShapesMap(getScopedPage(scope));
+}
+
+export function getPageZOrder(scope: PageScope): Y.Array<string> {
+  return getOrCreateZOrder(getScopedPage(scope));
 }
 
 function getFirstPageId(ydoc: Y.Doc): string | null {
@@ -94,36 +141,43 @@ export function initPages(ydoc: Y.Doc) {
   ensureActivePage(ydoc);
 }
 
+export function ensureFirstPage(ydoc: Y.Doc): string {
+  const existing = getFirstPageId(ydoc);
+  if (existing) {
+    return existing;
+  }
+
+  const legacyShapes = ydoc.getMap('shapes') as Y.Map<Y.Map<unknown>>;
+  const legacyZOrder = ydoc.getArray<string>('zOrder');
+
+  const defaultId = generatePageId();
+  const page = createPage(defaultId, 'Page 1');
+
+  ydoc.transact(() => {
+    getPagesMap(ydoc).set(defaultId, page);
+    getPageOrder(ydoc).push([defaultId]);
+
+    const pageShapes = getOrCreateShapesMap(page);
+    legacyShapes.forEach((shapeData, shapeId) => {
+      pageShapes.set(shapeId, cloneYValue(shapeData) as Y.Map<unknown>);
+    });
+
+    const orderedIds = legacyZOrder.toArray();
+    if (orderedIds.length > 0) {
+      getOrCreateZOrder(page).push(orderedIds);
+    }
+  });
+
+  return defaultId;
+}
+
 export function ensureDefaultPage(ydoc: Y.Doc): string {
   const existing = ensureActivePage(ydoc);
   if (existing) {
     return existing;
   }
 
-  const pages = getPagesMap(ydoc);
-  const pageOrder = getPageOrder(ydoc);
-  const legacyShapes = ydoc.getMap('shapes') as Y.Map<Y.Map<unknown>>;
-  const legacyZOrder = ydoc.getArray<string>('zOrder');
-
-  const defaultId = generatePageId();
-  const page = createPage(defaultId, 'Page 1');
-  const pageShapes = page.get('shapes') as Y.Map<unknown>;
-  const pageZOrder = page.get('zOrder') as Y.Array<string>;
-
-  legacyShapes.forEach((shapeData, shapeId) => {
-    pageShapes.set(shapeId, cloneYValue(shapeData));
-  });
-
-  const orderedIds = legacyZOrder.toArray();
-  if (orderedIds.length > 0) {
-    pageZOrder.push(orderedIds);
-  }
-
-  ydoc.transact(() => {
-    pages.set(defaultId, page);
-    pageOrder.push([defaultId]);
-  });
-
+  const defaultId = ensureFirstPage(ydoc);
   activePageByDoc.set(ydoc, defaultId);
   return defaultId;
 }
@@ -165,7 +219,7 @@ export function addPage(ydoc: Y.Doc, name?: string): string {
   return id;
 }
 
-export function removePage(ydoc: Y.Doc, pageId: string) {
+export function deletePage(ydoc: Y.Doc, pageId: string) {
   const pages = getPagesMap(ydoc);
   const pageOrder = getPageOrder(ydoc);
 
@@ -180,6 +234,10 @@ export function removePage(ydoc: Y.Doc, pageId: string) {
       }
     }
   });
+}
+
+export function removePage(ydoc: Y.Doc, pageId: string) {
+  deletePage(ydoc, pageId);
 
   const active = activePageByDoc.get(ydoc);
   if (active === pageId) {
@@ -255,13 +313,7 @@ export function getActivePageShapesMap(ydoc: Y.Doc): Y.Map<Y.Map<unknown>> {
   if (!page) {
     return legacyShapes;
   }
-
-  let shapes = page.get('shapes') as Y.Map<Y.Map<unknown>> | undefined;
-  if (!shapes) {
-    shapes = new Y.Map<Y.Map<unknown>>();
-    page.set('shapes', shapes);
-  }
-  return shapes;
+  return getOrCreateShapesMap(page);
 }
 
 export function getActivePageZOrder(ydoc: Y.Doc): Y.Array<string> {
@@ -275,13 +327,7 @@ export function getActivePageZOrder(ydoc: Y.Doc): Y.Array<string> {
   if (!page) {
     return legacyZOrder;
   }
-
-  let zOrder = page.get('zOrder') as Y.Array<string> | undefined;
-  if (!zOrder) {
-    zOrder = new Y.Array<string>();
-    page.set('zOrder', zOrder);
-  }
-  return zOrder;
+  return getOrCreateZOrder(page);
 }
 
 export function observePages(

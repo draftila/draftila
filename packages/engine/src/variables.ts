@@ -15,6 +15,8 @@ import {
   DEFAULT_PAGE_BACKGROUND,
   getPageBackgroundColor,
   getPageBackgroundColorVar,
+  getSceneDoc,
+  type SceneTarget,
 } from './pages';
 
 export type { Variable };
@@ -301,8 +303,8 @@ export function getResolvedShape(ydoc: Y.Doc, id: string, table?: VariableTable)
   return resolveShapeColors(table ?? buildVariableTable(ydoc), shape);
 }
 
-export function getResolvedShapes(ydoc: Y.Doc): Shape[] {
-  return resolveShapesColors(buildVariableTable(ydoc), getAllShapes(ydoc));
+export function getResolvedShapes(scene: SceneTarget): Shape[] {
+  return resolveShapesColors(buildVariableTable(getSceneDoc(scene)), getAllShapes(scene));
 }
 
 export function getResolvedPageBackgroundColor(ydoc: Y.Doc, pageId: string): string {

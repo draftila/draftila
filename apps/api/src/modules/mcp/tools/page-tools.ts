@@ -4,15 +4,21 @@ import { sendToolRpc } from '../mcp.auth';
 import { draftId, draftAndPage, defineTool } from './schemas';
 
 export function registerPageTools(server: McpServer, getUserId: () => string) {
-  defineTool(server, 'list_pages', 'List all pages in a draft', draftId, async ({ draftId }) => {
-    const result = await sendToolRpc(draftId as string, getUserId(), 'list_pages', {});
-    return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
-  });
+  defineTool(
+    server,
+    'list_pages',
+    'List all pages in a draft with their IDs. Page-level tools need one of these IDs as pageId.',
+    draftId,
+    async ({ draftId }) => {
+      const result = await sendToolRpc(draftId as string, getUserId(), 'list_pages', {});
+      return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+    },
+  );
 
   defineTool(
     server,
     'add_page',
-    'Add a new page to the draft',
+    'Add a new page to the draft. Returns { pageId } for use with the page-level tools.',
     {
       ...draftId,
       name: z.string().optional().describe('Page name (auto-generated if omitted)'),
@@ -46,19 +52,6 @@ export function registerPageTools(server: McpServer, getUserId: () => string) {
       const result = await sendToolRpc(draftId as string, getUserId(), 'rename_page', {
         pageId,
         name,
-      });
-      return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
-    },
-  );
-
-  defineTool(
-    server,
-    'set_active_page',
-    'Set the active page in the draft',
-    draftAndPage,
-    async ({ draftId, pageId }) => {
-      const result = await sendToolRpc(draftId as string, getUserId(), 'set_active_page', {
-        pageId,
       });
       return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
     },

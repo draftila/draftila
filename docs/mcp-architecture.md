@@ -1,15 +1,14 @@
-# MCP Architecture: Browser-Delegated Canvas Operations
+# MCP Architecture: Server-Side Canvas Operations
 
 ## Overview
 
-All canvas operations (shape creation, updates, layout, rendering) are delegated from the MCP API server to the browser editor via WebSocket RPC. The API server acts as a thin proxy — it authenticates the request, validates draft access, and forwards the command to the browser. The browser executes the operation on its local Yjs document and returns the result.
+All canvas operations (shape creation, updates, layout, rendering) run on the API server against the draft's live Yjs document. The server authenticates the request, validates draft access, runs the shared engine handler for the tool, and the collaboration service broadcasts the resulting document changes to every connected editor.
 
 This ensures:
 
-- Text measurement, auto-layout, and rendering all happen in the browser where Canvas/DOM APIs are available
-- The user sees changes in real-time as the AI agent works
-- PNG export works reliably (browser renders to offscreen canvas)
-- No server-side browser API stubs or workarounds needed
+- No editor tab has to be open for a tool to run
+- Users with the draft open see changes in real time as the AI agent works
+- Text measurement, auto-layout, and PNG export use the same engine code as the editor
 
 ## Flow
 
@@ -21,127 +20,83 @@ AI Agent (Claude Code)
 API Server (Hono + Bun)
     |
     | 1. Authenticate via API key
-    | 2. Validate draft access
-    | 3. Check browser is connected
-    | 4. Forward command via WebSocket RPC
+    | 2. Validate tool arguments and draft access
+    | 3. Download and store referenced images
     v
-Collaboration Service (WebSocket)
+serverRpcHandler (server-rpc.ts)
     |
-    | MESSAGE_RPC (type 2) binary frame
-    | Payload: { id, tool, args }
+    | 4. Get the draft's collaboration room, loading it if needed
+    | 5. Ensure the draft has at least one page
+    | 6. Register the fonts needed for text measurement
+    | 7. Run the engine handler on the room's Yjs document
     v
-Browser Editor Tab (React)
+Collaboration Service
     |
-    | use-rpc.ts hook intercepts MESSAGE_RPC
-    | Dispatches to handler (e.g. create_shape, export_png)
-    | Executes on local Yjs doc (auto-syncs to all clients)
-    | Returns result via MESSAGE_RPC response
+    | Broadcasts Yjs updates to connected editors and persists them
     v
-API Server resolves Promise
-    |
-    | MCP tool response
-    v
-AI Agent receives result
+AI Agent receives the handler's result
 ```
 
-## What stays on the API
+Each HTTP request gets its own MCP server and transport. There is no session, and nothing is remembered between calls.
 
-| Tool          | Why                              |
-| ------------- | -------------------------------- |
-| `list_drafts` | Database query, no canvas needed |
+## Tools
 
-All other tools are forwarded to the browser via RPC.
+### Page-scoped: `draftId` and `pageId` required
 
-## What moves to the browser
+| Group           | Tools                                                                                                                                                                 |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shapes          | `create_shape`, `get_shape`, `update_shape`, `delete_shapes`, `list_shapes`, `duplicate_shapes`, `find_shapes`                                                        |
+| Batch           | `batch_create_shapes`, `batch_update_shapes`                                                                                                                          |
+| Layout          | `group_shapes`, `ungroup_shapes`, `frame_selection`, `align_shapes`, `distribute_shapes`, `apply_auto_layout`                                                         |
+| Transform       | `nudge_shapes`, `flip_shapes`, `move_in_stack`, `move_by_drop`, `boolean_operation`                                                                                   |
+| Components      | `create_component`, `create_instance`                                                                                                                                 |
+| Variables       | `bind_variable`, `unbind_variable`                                                                                                                                    |
+| Icons           | `insert_icon`                                                                                                                                                         |
+| Export          | `export_svg`, `export_png`, `export_html`, `export_css`, `export_css_all_layers`, `export_tailwind`, `export_tailwind_all_layers`, `export_swiftui`, `export_compose` |
+| Import          | `import_svg`, `import_html`                                                                                                                                           |
+| Guides          | `list_guides`, `add_guide`, `remove_guide`                                                                                                                            |
+| Page management | `remove_page`, `rename_page`, `set_page_background`                                                                                                                   |
 
-| Tool                  | What it does                                                            |
-| --------------------- | ----------------------------------------------------------------------- |
-| `create_shape`        | Adds shape to Yjs doc, applies auto-layout, returns new ID              |
-| `batch_create_shapes` | Creates multiple shapes with `$N` parent refs, applies layout bottom-up |
-| `get_shape`           | Reads shape data from Yjs doc                                           |
-| `update_shape`        | Updates shape properties, applies auto-layout                           |
-| `batch_update_shapes` | Updates multiple shapes, applies auto-layout                            |
-| `delete_shapes`       | Deletes shapes, recomputes parent layouts                               |
-| `list_shapes`         | Lists all shapes or children of a parent                                |
-| `duplicate_shapes`    | Duplicates shapes in place                                              |
-| `group_shapes`        | Groups shapes                                                           |
-| `ungroup_shapes`      | Ungroups shapes                                                         |
-| `frame_selection`     | Wraps shapes in a frame                                                 |
-| `align_shapes`        | Aligns shapes relative to each other                                    |
-| `distribute_shapes`   | Distributes shapes evenly                                               |
-| `apply_auto_layout`   | Recomputes auto-layout on a frame                                       |
-| `nudge_shapes`        | Moves shapes by offset                                                  |
-| `flip_shapes`         | Flips shapes on axis                                                    |
-| `move_in_stack`       | Reorders z-index                                                        |
-| `move_by_drop`        | Reparents/reorders shapes                                               |
-| `boolean_operation`   | Boolean ops on overlapping shapes                                       |
-| `create_component`    | Creates a reusable component                                            |
-| `create_instance`     | Creates component instance                                              |
-| `list_components`     | Lists all components                                                    |
-| `remove_component`    | Removes a component                                                     |
-| `export_svg`          | Generates SVG string                                                    |
-| `export_png`          | **New** - Renders to offscreen canvas, returns base64 PNG               |
-| `import_svg`          | Parses SVG and creates shapes                                           |
-| `list_guides`         | Lists ruler guides                                                      |
-| `add_guide`           | Adds a ruler guide                                                      |
-| `remove_guide`        | Removes a ruler guide                                                   |
+### Draft-level: `draftId` only
 
-## RPC Protocol
+| Group      | Tools                                               |
+| ---------- | --------------------------------------------------- |
+| Pages      | `list_pages`, `add_page`                            |
+| Components | `list_components`, `remove_component`               |
+| Variables  | `list_variables`, `set_variable`, `delete_variable` |
+| Icons      | `list_icons`                                        |
 
-Uses the existing `MESSAGE_RPC = 2` binary encoding over WebSocket (already implemented in `collaboration.service.ts`):
+### Neither ID
 
-### Request (server -> browser)
+`list_drafts` and `list_fonts`. They query the database and do not touch a document.
 
-```
-[VarUint: 2] [VarString: JSON]
-JSON: { "id": "unique-id", "tool": "create_shape", "args": { ... } }
-```
+## Page Addressing
 
-### Response (browser -> server)
-
-```
-[VarUint: 2] [VarString: JSON]
-JSON: { "id": "unique-id", "result": { ... } }
-  or: { "id": "unique-id", "error": "error message" }
-```
-
-### Timeout
-
-30 seconds (configurable via `RPC_TIMEOUT_MS`). If the browser doesn't respond, the MCP tool returns an error.
-
-## Browser-side RPC Handler
-
-New hook: `apps/web/src/pages/editor/hooks/use-rpc.ts`
-
-- Intercepts `MESSAGE_RPC` messages on the WebsocketProvider
-- Dispatches to a handler registry keyed by tool name
-- Each handler receives `(ydoc: Y.Doc, args: Record<string, unknown>)` and returns a result
-- Handlers execute engine functions directly (addShape, updateShape, etc.)
-- After mutations, auto-layout is applied automatically
-- Responses are sent back over the same WebSocket connection
-
-### Background Tab Safety
-
-All rendering uses `document.createElement('canvas')` (offscreen DOM canvas), not the visible render loop canvas. This works in background/minimized tabs because:
-
-- DOM canvas creation is not throttled
-- `canvas.getContext('2d')` works in background tabs
-- `canvas.toBlob()` works in background tabs
-- Font loading via `document.fonts.load()` works in background tabs
-- Only `requestAnimationFrame` is throttled (used by the live viewport, not exports)
+- `onPage` wraps every page-scoped handler. It resolves `args.pageId` to a `PageScope` (`{ ydoc, pageId }`) immediately before the handler runs, and the handler passes that scope to the engine.
+- Engine functions that take a `SceneTarget` accept either a `PageScope` or a plain `Y.Doc`. The editor passes a `Y.Doc`, which resolves to its own active page. MCP calls never read or write the active page.
+- `requireShapes` checks every argument that names a shape before anything is written, so a rejected call changes nothing.
+- Components and variables belong to the document. A component created from one page can be placed on another.
+- Handlers apply their document changes synchronously, so calls on the same draft run one after another. Exports take their copy of the shapes before waiting for fonts or images.
+- Two agents editing the same property of the same shape follow Yjs semantics: the last write wins. Use one page per agent for parallel work.
 
 ## MCP Tool Architecture (API side)
 
-After the refactor, each MCP tool on the API side follows this pattern:
+Each MCP tool follows this pattern. `sendToolRpc` checks draft access, stores referenced images, and dispatches to `serverRpcHandler`:
 
 ```typescript
-defineTool(server, 'tool_name', 'description', schema, async (args) => {
-  const userId = getUserId();
-  await assertDraftAccess(args.draftId, userId);
-  requireBrowser(args.draftId); // throws if no browser connected
-  const result = await sendRpc(args.draftId, 'tool_name', args);
-  return { content: [{ type: 'text', text: JSON.stringify(result) }] };
-});
+defineTool(
+  server,
+  'get_shape',
+  'description',
+  draftAndShape,
+  async ({ draftId, pageId, shapeId }) => {
+    const result = await sendToolRpc(draftId as string, getUserId(), 'get_shape', {
+      pageId,
+      shapeId,
+    });
+    return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+  },
+);
 ```
 
 For `export_png`, the response uses MCP's image content type:
@@ -152,20 +107,8 @@ return { content: [{ type: 'image', data: result.base64, mimeType: 'image/png' }
 
 ## Error Handling
 
-- **No browser connected**: MCP tool returns clear error "No editor tab is open for this draft. Open it in your browser first."
-- **Browser tab closed during RPC**: 30s timeout, then error
-- **Handler throws**: Error message sent back via RPC response, surfaced to AI agent
-- **Invalid tool name**: Browser returns error "Unknown RPC tool: xxx"
-
-## File Changes
-
-### New files
-
-- `apps/web/src/pages/editor/hooks/use-rpc.ts` — Browser RPC handler + tool dispatcher
-- `apps/web/src/pages/editor/rpc-handlers.ts` — Individual tool handler implementations
-
-### Modified files
-
-- `apps/web/src/pages/editor/index.tsx` — Wire up `useRpc` hook
-- `apps/api/src/modules/mcp/tools/*.ts` — All tool files rewritten to forward via RPC
-- `apps/api/src/modules/mcp/mcp.auth.ts` — Add `requireBrowser()` helper
+- **Missing `pageId`**: rejected by the tool's input schema
+- **Unknown `pageId`**: `Page "<id>" not found in this draft. Call list_pages for valid page IDs.`
+- **Shape not on the page**: `Shape "<id>" not found on page "<pageId>"`. `batch_update_shapes` reports this per item and still applies the valid updates
+- **Guide not on the page**: `Guide "<id>" not found on page "<pageId>"`
+- **Handler throws**: the message is returned to the AI agent with `isError: true`

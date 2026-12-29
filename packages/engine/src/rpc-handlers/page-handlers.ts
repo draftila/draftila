@@ -1,12 +1,6 @@
-import {
-  getPages,
-  addPage,
-  removePage,
-  renamePage,
-  setPageBackgroundColor,
-  setActivePage,
-} from '../pages';
+import { getPages, addPage, deletePage, renamePage, setPageBackgroundColor } from '../pages';
 import type { RpcHandler } from './types';
+import { onPage } from './utils';
 
 export function pageHandlers(): Record<string, RpcHandler> {
   return {
@@ -18,23 +12,19 @@ export function pageHandlers(): Record<string, RpcHandler> {
       return { pageId: addPage(ydoc, args['name'] as string | undefined) };
     },
 
-    remove_page(ydoc, args) {
-      removePage(ydoc, args['pageId'] as string);
+    remove_page: onPage((page) => {
+      deletePage(page.ydoc, page.pageId);
       return { ok: true };
-    },
+    }),
 
-    rename_page(ydoc, args) {
-      renamePage(ydoc, args['pageId'] as string, args['name'] as string);
+    rename_page: onPage((page, args) => {
+      renamePage(page.ydoc, page.pageId, args['name'] as string);
       return { ok: true };
-    },
+    }),
 
-    set_page_background(ydoc, args) {
-      setPageBackgroundColor(ydoc, args['pageId'] as string, args['color'] as string | null);
+    set_page_background: onPage((page, args) => {
+      setPageBackgroundColor(page.ydoc, page.pageId, args['color'] as string | null);
       return { ok: true };
-    },
-
-    set_active_page(ydoc, args) {
-      return { ok: setActivePage(ydoc, args['pageId'] as string) };
-    },
+    }),
   };
 }

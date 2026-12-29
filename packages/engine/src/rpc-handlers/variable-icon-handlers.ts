@@ -11,7 +11,7 @@ import {
 import { getIconNames, searchIcons, getIconSvg } from '../icons';
 import { opCreateShape } from '../operations';
 import type { RpcHandler } from './types';
-import { toAbsoluteProps } from './utils';
+import { toAbsoluteProps, onPage, requireShapes, optionalShapeId } from './utils';
 
 export function variableIconHandlers(): Record<string, RpcHandler> {
   return {
@@ -25,30 +25,38 @@ export function variableIconHandlers(): Record<string, RpcHandler> {
           return {
             ...variable,
             usageCount: countVariableUsage(ydoc, variable.id),
-            ...(only ? { shapeIds: used?.shapeIds ?? [], pageIds: used?.pageIds ?? [] } : {}),
+            ...(only
+              ? {
+                  shapeIds: used?.shapeIds ?? [],
+                  shapes: used?.shapes ?? [],
+                  pageIds: used?.pageIds ?? [],
+                }
+              : {}),
           };
         });
       return { variables };
     },
 
-    bind_variable(ydoc, args) {
+    bind_variable: onPage((page, args) => {
+      requireShapes(page, [args['shapeId'] as string]);
       return bindShapeColorVar(
-        ydoc,
+        page,
         args['shapeId'] as string,
         (args['target'] as BindTarget) ?? 'fill',
         (args['index'] as number | undefined) ?? 0,
         args['variableId'] as string,
       );
-    },
+    }),
 
-    unbind_variable(ydoc, args) {
+    unbind_variable: onPage((page, args) => {
+      requireShapes(page, [args['shapeId'] as string]);
       return unbindShapeColorVar(
-        ydoc,
+        page,
         args['shapeId'] as string,
         (args['target'] as BindTarget) ?? 'fill',
         (args['index'] as number | undefined) ?? 0,
       );
-    },
+    }),
 
     set_variable(ydoc, args) {
       const id = args['id'] as string;
@@ -71,7 +79,8 @@ export function variableIconHandlers(): Record<string, RpcHandler> {
       return { icons: query ? searchIcons(query) : getIconNames() };
     },
 
-    insert_icon(ydoc, args) {
+    insert_icon: onPage((page, args) => {
+      requireShapes(page, optionalShapeId(args['parentId']));
       const name = args['name'] as string;
       const size = (args['size'] as number) ?? 24;
       const strokeWidth = (args['strokeWidth'] as number) ?? 2;
@@ -89,9 +98,9 @@ export function variableIconHandlers(): Record<string, RpcHandler> {
         name: `icon-${name}`,
       };
       if (parentId) rawProps['parentId'] = parentId;
-      rawProps = toAbsoluteProps(ydoc, rawProps);
-      const id = opCreateShape(ydoc, 'svg', rawProps as Partial<Shape>, childIndex);
+      rawProps = toAbsoluteProps(page, rawProps);
+      const id = opCreateShape(page, 'svg', rawProps as Partial<Shape>, childIndex);
       return { shapeId: id };
-    },
+    }),
   };
 }
