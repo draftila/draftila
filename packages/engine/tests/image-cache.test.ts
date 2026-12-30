@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeEach } from 'bun:test';
+import * as Y from 'yjs';
 import type { Shape } from '@draftila/shared';
 import {
   clearImageCache,
@@ -13,6 +14,11 @@ import {
   onImageLoaded,
   svgToDataUri,
 } from '../src/image-cache';
+import { ensureDefaultPage } from '../src/pages';
+import { createRpcHandlers } from '../src/rpc-handlers';
+import { getAllShapes, initDocument } from '../src/scene-graph';
+
+const SVG_NAMESPACE = 'xmlns="http://www.w3.org/2000/svg"';
 
 function fakeImage(size = 1): HTMLImageElement {
   return { naturalWidth: size, naturalHeight: size } as unknown as HTMLImageElement;
@@ -221,5 +227,119 @@ describe('image-cache', () => {
     registerImage('https://example.com/b.png', fakeImage());
 
     expect(loaded).toEqual(['https://example.com/a.png']);
+  });
+});
+
+function decodeSvgUri(uri: string): string {
+  return decodeURIComponent(uri.slice(uri.indexOf(',') + 1));
+}
+
+describe('svgToDataUri', () => {
+  test('declares the namespace once on a root without it', () => {
+    expect(decodeSvgUri(svgToDataUri('<svg width="1"><path d="M0 0"/></svg>'))).toBe(
+      `<svg ${SVG_NAMESPACE} width="1"><path d="M0 0"/></svg>`,
+    );
+  });
+
+  test.each([
+    ['double-quoted', '<svg width="1" xmlns="http://www.w3.org/2000/svg"></svg>'],
+    ['single-quoted', "<svg xmlns='http://www.w3.org/2000/svg' width='1'></svg>"],
+  ])('leaves a root with a %s namespace unchanged', (_quoting, svg) => {
+    expect(decodeSvgUri(svgToDataUri(svg))).toBe(svg);
+  });
+
+  test('does not treat xmlns:xlink as the default namespace', () => {
+    expect(
+      decodeSvgUri(svgToDataUri('<svg xmlns:xlink="http://www.w3.org/1999/xlink"></svg>')),
+    ).toBe(`<svg ${SVG_NAMESPACE} xmlns:xlink="http://www.w3.org/1999/xlink"></svg>`);
+  });
+
+  test('ignores namespace-like text and tag ends inside quoted attribute values', () => {
+    expect(decodeSvgUri(svgToDataUri('<svg aria-label="a > b xmlns=c"></svg>'))).toBe(
+      `<svg ${SVG_NAMESPACE} aria-label="a > b xmlns=c"></svg>`,
+    );
+
+    const declaredAfterTagEnd = `<svg aria-label="a > b" ${SVG_NAMESPACE}></svg>`;
+    expect(decodeSvgUri(svgToDataUri(declaredAfterTagEnd))).toBe(declaredAfterTagEnd);
+  });
+
+  test('changes only the root when an svg is nested', () => {
+    expect(decodeSvgUri(svgToDataUri('<svg><svg width="1"></svg></svg>'))).toBe(
+      `<svg ${SVG_NAMESPACE}><svg width="1"></svg></svg>`,
+    );
+
+    const declaredRoot = `<svg ${SVG_NAMESPACE}><svg width="1"></svg></svg>`;
+    expect(decodeSvgUri(svgToDataUri(declaredRoot))).toBe(declaredRoot);
+  });
+
+  test('leaves a prefixed root unchanged', () => {
+    const svg = '<svg:svg xmlns:svg="http://www.w3.org/2000/svg"></svg:svg>';
+    expect(decodeSvgUri(svgToDataUri(svg))).toBe(svg);
+  });
+});
+
+describe('svg written over RPC without a namespace', () => {
+  const bareSvg = '<svg width="24" height="24"><rect width="24" height="24" fill="red"/></svg>';
+  const originalSvg = `<svg ${SVG_NAMESPACE} width="24" height="24"></svg>`;
+  const handlers = createRpcHandlers();
+
+  function newDoc(): { ydoc: Y.Doc; pageId: string } {
+    const ydoc = new Y.Doc();
+    initDocument(ydoc);
+    return { ydoc, pageId: ensureDefaultPage(ydoc) };
+  }
+
+  async function createSvg(ydoc: Y.Doc, pageId: string, svgContent: string): Promise<string> {
+    const created = (await handlers['create_shape']!(ydoc, {
+      pageId,
+      type: 'svg',
+      props: { width: 24, height: 24, svgContent },
+    })) as { shapeId: string };
+    return created.shapeId;
+  }
+
+  function expectNamespacedSource(ydoc: Y.Doc, pageId: string) {
+    const sources = collectImageSources(getAllShapes({ ydoc, pageId })).map(decodeSvgUri);
+    expect(sources).toHaveLength(1);
+    expect(sources[0]).toStartWith(`<svg ${SVG_NAMESPACE} `);
+    expect(sources[0]).toContain('fill="red"');
+  }
+
+  test('import_html', async () => {
+    const { ydoc, pageId } = newDoc();
+    await handlers['import_html']!(ydoc, { pageId, html: `<div class="p-4">${bareSvg}</div>` });
+    expectNamespacedSource(ydoc, pageId);
+  });
+
+  test('create_shape', async () => {
+    const { ydoc, pageId } = newDoc();
+    await createSvg(ydoc, pageId, bareSvg);
+    expectNamespacedSource(ydoc, pageId);
+  });
+
+  test('batch_create_shapes', async () => {
+    const { ydoc, pageId } = newDoc();
+    await handlers['batch_create_shapes']!(ydoc, {
+      pageId,
+      shapes: [{ type: 'svg', props: { width: 24, height: 24, svgContent: bareSvg } }],
+    });
+    expectNamespacedSource(ydoc, pageId);
+  });
+
+  test('update_shape', async () => {
+    const { ydoc, pageId } = newDoc();
+    const shapeId = await createSvg(ydoc, pageId, originalSvg);
+    await handlers['update_shape']!(ydoc, { pageId, shapeId, props: { svgContent: bareSvg } });
+    expectNamespacedSource(ydoc, pageId);
+  });
+
+  test('batch_update_shapes', async () => {
+    const { ydoc, pageId } = newDoc();
+    const shapeId = await createSvg(ydoc, pageId, originalSvg);
+    await handlers['batch_update_shapes']!(ydoc, {
+      pageId,
+      updates: [{ shapeId, props: { svgContent: bareSvg } }],
+    });
+    expectNamespacedSource(ydoc, pageId);
   });
 });

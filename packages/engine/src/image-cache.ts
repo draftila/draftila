@@ -164,8 +164,23 @@ export function clearImageCache() {
   cachedBytes = 0;
 }
 
+const SVG_ROOT_TAG = /<svg(?=[\s/>])(?:"[^"]*"|'[^']*'|[^"'>])*/;
+const QUOTED_VALUE = /"[^"]*"|'[^']*'/g;
+
+function declaresDefaultNamespace(tag: string): boolean {
+  return /\sxmlns\s*=/.test(tag.replace(QUOTED_VALUE, '""'));
+}
+
+function withSvgNamespace(svgContent: string): string {
+  return svgContent.replace(SVG_ROOT_TAG, (tag) =>
+    declaresDefaultNamespace(tag)
+      ? tag
+      : tag.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'),
+  );
+}
+
 export function svgToDataUri(svgContent: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgContent)}`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(withSvgNamespace(svgContent))}`;
 }
 
 export function collectImageSources(shapes: Shape[]): string[] {
